@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Section, DescriptionList, StackedFacts, FormLayout, ProfileHeader, PageActions } from '@/core/ui/patterns';
-import { Badge, Button, Card, DataTable, ErrorBox, Field, FilterSelect, Input, Loading, Notice, Select, Tabs, StateBadge, useToast, type Tone } from '@/core/ui';
+import { Badge, Button, Card, DataTable, ErrorBox, Field, FilterSelect, Input, Loading, Notice, Select, Tabs, StateBadge, Textarea, useToast, type Tone } from '@/core/ui';
 import { BackLink } from '@/core/ui/PageHeader';
 import { usePageMeta } from '@/app/pageMeta';
 import { useAuth } from '@/app/auth';
@@ -11,14 +11,25 @@ import { useFarm, useLots, usePlannings } from '@/data/hooks';
 import { addDaysIso, daysSince, fDate, fLong, fMtd, fNumeric, todayIso } from '@/core/utils/format';
 import { Q } from '@/features/shared/Query';
 import PlanningDetail from '@/features/shared/PlanningDetail';
-import type { Lot } from '@/data/models/types';
+import type { Harvest, Lot } from '@/data/models/types';
+import { ApiError } from '@/data/http/client';
+import { isoConZona, observacionDeFecha, operacionPara, type OperacionAlta } from '@/core/utils/registro';
+import {
+  areaUnits, defaultUnit, doseUnits, fDec, fingerprint, invalidateAfterSelfReport, openHarvestOf, producerKeys, toApplicationInput,
+  toHarvestInput, toHarvestRealVersion, validateApplication, validateHarvest, validateHarvestReal, volumeUnits,
+  type ApplicationForm, type HarvestForm, type HarvestRealForm,
+} from './selfReport';
 
 /** Nombre del predio del productor en sesión (lo entrega el backend). */
 const useFarmName = () => { const f = useFarm(); return f.data?.name ?? ''; };
 const withFarm = (name: string, rest: string) => (name ? `${name} · ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1));
 const useCrop = () => useQuery({ queryKey: ['cropLots'], queryFn: () => services.producer.cropLots() });
-const useApps = () => useQuery({ queryKey: ['applications'], queryFn: () => services.producer.applications() });
-const useHarvests = () => useQuery({ queryKey: ['harvests'], queryFn: () => services.producer.harvests() });
+const useApps = (lotId?: string) => useQuery({ queryKey: producerKeys.applications(lotId), queryFn: () => services.producer.applications(lotId) });
+const useHarvests = () => useQuery({ queryKey: producerKeys.harvests(), queryFn: () => services.producer.harvests() });
+/** Lotes, unidades y productos de los formularios del productor (adaptadores propios, sin tocar `useLots`). */
+const useLotOptions = () => useQuery({ queryKey: producerKeys.lotOptions, queryFn: () => services.producer.lotOptions() });
+const useUnits = () => useQuery({ queryKey: producerKeys.units, queryFn: () => services.producer.units(), staleTime: 10 * 60_000 });
+const useProducts = () => useQuery({ queryKey: producerKeys.products, queryFn: () => services.producer.products(), staleTime: 10 * 60_000 });
 const scTone = (s: Lot['scenario']): Tone => (s === 'Supresión' ? 'warn' : s === 'Erradicación' ? 'ok' : 'neutral');
 const ScenarioBadge = ({ s }: { s: Lot['scenario'] }) => <Badge tone={scTone(s)}>{s}</Badge>;
 const None = ({ children = 'Sin registro' }: { children?: string }) => <span className="text-ink-3">{children}</span>;
@@ -40,7 +51,7 @@ export function ProducerHome() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card><div className="text-[11px] text-ink-2">Última visita del técnico</div><div className="my-1 text-[20px] font-bold">{lastVisited ? fDate(lastVisited.lastVisit) : 'Sin visitas'}</div><div className="text-[11px] text-brand">{lastVisited ? `Se revisaron ${lastVisited.trapsRead} de ${lastVisited.trapsTotal} trampas del ${lastVisited.name}` : 'Aún no hay visitas registradas'}</div></Card>
         <Card><div className="text-[11px] text-ink-2">Última aplicación registrada</div><div className="my-1 text-[20px] font-bold">{lastApp ? (daysSince(lastApp.at) === 0 ? 'Hoy' : `Hace ${daysSince(lastApp.at)} día${daysSince(lastApp.at) === 1 ? '' : 's'}`) : 'Sin registro'}</div><div className="text-[11px] text-brand">{lastApp ? `${fDate(lastApp.at)} · ${lastApp.lotLabel}` : 'Aún sin registrar'}</div></Card>
-        <Card><div className="text-[11px] text-ink-2">Próxima cosecha esperada</div><div className="my-1 text-[20px] font-bold">{nextH ? fDate(nextH.expectedDate) : 'Sin registro'}</div><div className="text-[11px] text-brand">{nextH ? `${nextH.expectedKg ?? '—'} kg · ${nextH.lotLabel}` : 'Aún sin registrar'}</div></Card>
+        <Card><div className="text-[11px] text-ink-2">Próxima cosecha esperada</div><div className="my-1 text-[20px] font-bold">{nextH ? fDate(nextH.expectedDate) : 'Sin registro'}</div><div className="text-[11px] text-brand">{nextH ? `${fDec(nextH.expectedVolume)} ${nextH.unit} · ${nextH.lotLabel}` : 'Aún sin registrar'}</div></Card>
       </div>
       <Section title="Mis lotes" subtitle="Resultado de la última inspección oficial">
         <Q q={crop}>{cs => (
@@ -116,109 +127,198 @@ export function LotState() {
   );
 }
 
-/* ------------------------------------------------------------------ Aplicaciones */
+/* ------------------------------------------------------------------ Aplicaciones (PW03) */
+const lineageTone = (l: string): Tone => (l === 'Autoreporte' ? 'info' : 'ok');
+
 export function Applications() {
-  usePageMeta('Aplicaciones', 'Aplicaciones fitosanitarias que registras en tus lotes'); const apps = useApps(); const crop = useCrop(); const nav = useNavigate();
+  usePageMeta('Aplicaciones', 'Aplicaciones fitosanitarias que registras en tus lotes'); const nav = useNavigate();
+  const lots = useLotOptions(); const [lot, setLot] = useState('');
+  const apps = useApps(lot || undefined);
+  // El listado llega del más reciente al más antiguo: la primera de cada lote es la última aplicación.
+  const latestByLot = useMemo(() => {
+    const m = new Map<string, NonNullable<typeof apps.data>[number]>();
+    for (const a of apps.data ?? []) if (!m.has(a.lotId)) m.set(a.lotId, a);
+    return [...m.values()];
+  }, [apps.data]);
   return (
     <div className="space-y-4">
-      <PageActions intro="Registra cada fumigación u otra aplicación para tener tu propio control."><Button onClick={() => nav('/productor/aplicaciones/nueva')}>Registrar aplicación</Button></PageActions>
+      <PageActions intro="Registra cada fumigación u otra aplicación para tener tu propio control."><Button onClick={() => nav('/productor/aplicaciones/nueva' + (lot ? `?lote=${lot}` : ''))}>Registrar aplicación</Button></PageActions>
+      <div className="w-64"><FilterSelect label="Lote" value={lot} onChange={setLot} options={[{ value: '', label: 'Todos los lotes' }, ...(lots.data ?? []).map(l => ({ value: l.id, label: l.name }))]} /></div>
       <Section title="Última aplicación por lote">
-        <Q q={crop}>{cs => <DataTable rows={cs} rowKey={c => c.lot.id} noun="lotes" columns={[
-          { header: 'Lote', cell: c => <b>{c.lot.name}</b> },
-          { header: 'Última aplicación', cell: c => { const a = apps.data?.find(x => x.lotId === c.lot.id); return a ? fDate(a.at) : <None />; } },
-          { header: 'Días desde la aplicación', cell: c => { const a = apps.data?.find(x => x.lotId === c.lot.id); if (!a) return <None>—</None>; const n = daysSince(a.at); return `${n} día${n === 1 ? '' : 's'}`; } },
-          { header: 'Producto', cell: c => { const a = apps.data?.find(x => x.lotId === c.lot.id); return a ? a.product : <None>—</None>; } }]} />}</Q>
+        <Q q={apps}>{() => <DataTable rows={latestByLot} rowKey={a => a.lotId} noun="lotes" empty="Aún no has registrado aplicaciones." columns={[
+          { header: 'Lote', cell: a => <b>{a.lotLabel}</b> },
+          { header: 'Última aplicación', cell: a => fDate(a.at) },
+          { header: 'Días desde la aplicación', cell: a => { const n = daysSince(a.at); return `${n} día${n === 1 ? '' : 's'}`; } },
+          { header: 'Producto', cell: a => a.product }]} />}</Q>
       </Section>
       <Section title="Mis aplicaciones registradas" subtitle={`${apps.data?.length ?? 0} registro${apps.data?.length === 1 ? '' : 's'}`}>
-        <Q q={apps}>{as => <DataTable rows={as} rowKey={a => a.id} noun="registros" footnote="Las aplicaciones son autoreportes: quedan en tu historial y no cambian el resultado de la inspección oficial." columns={[
-          { header: 'Fecha', cell: a => <b>{fDate(a.at)}</b> }, { header: 'Lote', cell: a => a.lotLabel }, { header: 'Producto', cell: a => a.product }, { header: 'Dosis', cell: a => a.dose },
-          { header: 'Área tratada', cell: a => a.areaHa ? `${String(a.areaHa).replace('.', ',')} ha` : '—' }, { header: 'Responsable', cell: a => a.responsible ?? '—' }, { header: 'Registro', cell: () => <Badge tone="info">Autoreporte</Badge> }]} />}</Q>
+        <Q q={apps}>{as => <DataTable rows={as} rowKey={a => a.registroId} noun="registros" empty="Aún no has registrado aplicaciones." footnote="Las aplicaciones son autoreportes: quedan en tu historial y no cambian el resultado de la inspección oficial." columns={[
+          { header: 'Fecha', cell: a => <b>{fDate(a.at)}</b> }, { header: 'Lote', cell: a => a.lotLabel }, { header: 'Producto', cell: a => a.product },
+          { header: 'Dosis', cell: a => `${fDec(a.dose)} ${a.doseUnit}` }, { header: 'Área tratada', cell: a => `${fDec(a.area)} ${a.areaUnit}` },
+          { header: 'Responsable', cell: a => a.responsible ?? '—' },
+          { header: 'Registro', cell: a => <span className="flex items-center gap-1.5"><Badge tone={lineageTone(a.lineage)}>{a.lineage}</Badge>{a.version > 1 && <span className="text-[10px] text-ink-3">v{a.version}</span>}</span> }]} />}</Q>
       </Section>
     </div>
   );
 }
 
-const UNITS = ['ml por L de agua', 'L por hectárea', 'kg por hectárea'];
+const OTRO_PRODUCTO = '__otro__';
 export function NewApplication() {
-  usePageMeta('Registrar aplicación', 'Aplicación · nuevo registro'); const { user } = useAuth(); const lots = useLots(); const nav = useNavigate(); const qc = useQueryClient(); const toast = useToast(); const [sp] = useSearchParams();
-  const prods = useQuery({ queryKey: ['catalogItems', 'productos'], queryFn: () => services.program.catalogItems('productos') });
-  const [f, setF] = useState({ lotId: sp.get('lote') ?? '', at: todayIso(), product: '', dose: '', unit: UNITS[0], area: '', who: user?.name ?? '' }); const [errs, setErrs] = useState<Record<string, string>>({});
-  const m = useMutation({ mutationFn: () => services.producer.registerApplication({ lotId: f.lotId, at: f.at + 'T12:00:00', product: f.product, dose: `${f.dose} ${f.unit}`, areaHa: Number(f.area), responsible: f.who }), onSuccess: () => { qc.invalidateQueries(); toast('Aplicación registrada.'); nav('/productor/aplicaciones'); } });
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const lotArea = lots.data?.find(l => l.id === f.lotId)?.areaHa;
+  usePageMeta('Registrar aplicación', 'Aplicación · nuevo registro'); const { user } = useAuth(); const nav = useNavigate(); const qc = useQueryClient(); const toast = useToast(); const [sp] = useSearchParams();
+  const lots = useLotOptions(); const units = useUnits(); const prods = useProducts();
+  const dUnits = useMemo(() => doseUnits(units.data ?? []), [units.data]); const aUnits = useMemo(() => areaUnits(units.data ?? []), [units.data]);
+  const [f, setF] = useState<ApplicationForm>({ lotId: sp.get('lote') ?? '', at: todayIso(), productMode: 'catalogo', productId: '', productText: '', dose: '', doseUnitId: '', area: '', areaUnitId: '', who: user?.name ?? '', note: '' });
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const catalogOk = (prods.data?.length ?? 0) > 0;
+  // Valores efectivos: unidades por omisión del catálogo (nunca escritas a mano) y producto en texto libre si el catálogo está vacío.
+  const form: ApplicationForm = { ...f, productMode: catalogOk ? f.productMode : 'texto', doseUnitId: f.doseUnitId || defaultUnit(dUnits), areaUnitId: f.areaUnitId || defaultUnit(aUnits, 'ha') };
+  const op = useRef<OperacionAlta | null>(null); // mismo registro_id en los reintentos del mismo contenido
+  const m = useMutation({
+    mutationFn: (input: ReturnType<typeof toApplicationInput>) => services.producer.registerApplication(input),
+    onSuccess: async () => { op.current = null; await invalidateAfterSelfReport(qc, 'applications'); toast('Aplicación registrada.'); nav('/productor/aplicaciones'); },
+  });
+  const set = (k: keyof ApplicationForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const unitsMissing = units.isSuccess && (!dUnits.length || !aUnits.length);
   const go = () => {
-    const e: Record<string, string> = {};
-    if (!f.lotId) e.lotId = 'Selecciona el lote.'; if (!f.at) e.at = 'Indica la fecha.'; else if (f.at > todayIso()) e.at = 'La fecha no puede ser futura.';
-    if (!f.product) e.product = 'Selecciona el producto aplicado.'; if (!(Number(f.dose) > 0)) e.dose = 'La dosis debe ser mayor que 0.';
-    if (!(Number(f.area) > 0)) e.area = 'El área debe ser mayor que 0.'; else if (lotArea && Number(f.area) > lotArea) e.area = `El área no puede superar la del lote (${String(lotArea).replace('.', ',')} ha).`;
-    if (!f.who.trim()) e.who = 'Indica quién aplicó.'; setErrs(e); if (!Object.keys(e).length) m.mutate();
+    const e = validateApplication(form, { today: todayIso(), lots: lots.data ?? [], units: units.data ?? [] }); setErrs(e);
+    if (Object.keys(e).length) return;
+    const o = operacionPara(op.current, fingerprint(form), () => observacionDeFecha(form.at)); op.current = o;
+    m.mutate(toApplicationInput(form, o));
   };
-  const n = Object.keys(errs).length;
+  const n = Object.keys(errs).length; const bd = (k: string) => (errs[k] ? 'border-danger' : '');
   return (
     <div><BackLink to="/productor/aplicaciones">Volver a Aplicaciones</BackLink>
-      <FormLayout title="Datos de la aplicación" subtitle="Todos los campos son obligatorios." errorCount={n} aside={<><p>Tu registro queda como autoreporte y no cambia el resultado de la inspección oficial.</p><p>Revisa el producto y la dosis: así tendrás tu propio control de cada lote.</p><p>El técnico verá tu aplicación en el historial del lote.</p></>}>
+      <FormLayout title="Datos de la aplicación" subtitle="Las observaciones son opcionales; el resto es obligatorio." errorCount={n} aside={<><p>Tu registro queda como autoreporte y no cambia el resultado de la inspección oficial.</p><p>Las unidades vienen del catálogo institucional.</p><p>El técnico verá tu aplicación en el historial del lote.</p></>}>
           <div className="space-y-3">
+            {lots.error && <ErrorBox error={lots.error} />}
+            {units.error && <ErrorBox error={units.error} />}
+            {unitsMissing && <Notice tone="warn" title="Faltan unidades en el catálogo">El catálogo institucional de unidades no tiene unidades de {!dUnits.length ? 'dosis' : 'área'}. Pide al administrador que las registre.</Notice>}
+            {lots.isSuccess && !lots.data.length && <Notice tone="info">Aún no tienes lotes registrados.</Notice>}
             <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Lote" error={errs.lotId}><Select value={f.lotId} onChange={set('lotId')} className={errs.lotId ? 'border-danger' : ''}><option value="">Selecciona un lote</option>{lots.data?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
-              <Field label="Fecha de la aplicación" error={errs.at}><Input type="date" max={todayIso()} value={f.at} onChange={set('at')} className={errs.at ? 'border-danger' : ''} /></Field>
+              <Field label="Lote" error={errs.lotId}><Select value={f.lotId} onChange={set('lotId')} className={bd('lotId')} disabled={lots.isLoading}><option value="">{lots.isLoading ? 'Cargando lotes…' : 'Selecciona un lote'}</option>{lots.data?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+              <Field label="Fecha de la aplicación" error={errs.at}><Input type="date" max={todayIso()} value={f.at} onChange={set('at')} className={bd('at')} /></Field>
             </div>
-            <Field label="Producto aplicado" error={errs.product} hint="Elige uno de los productos registrados."><Select value={f.product} onChange={set('product')} className={errs.product ? 'border-danger' : ''}><option value="">Selecciona un producto</option>{prods.data?.map(p => <option key={p}>{p}</option>)}</Select></Field>
+            {form.productMode === 'catalogo'
+              ? <Field label="Producto aplicado" error={errs.product} hint="Elige uno de los productos registrados o escribe otro."><Select value={f.productId} onChange={e => e.target.value === OTRO_PRODUCTO ? setF({ ...f, productMode: 'texto', productId: '' }) : setF({ ...f, productId: e.target.value })} className={bd('product')}><option value="">Selecciona un producto</option>{prods.data?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}<option value={OTRO_PRODUCTO}>Otro (escribir el nombre)</option></Select></Field>
+              : <Field label="Producto aplicado" error={errs.product} hint={catalogOk ? undefined : prods.isLoading ? 'Cargando el catálogo de productos…' : 'El catálogo oficial de productos aún no tiene registros: escribe el nombre del producto.'}>
+                  <Input value={f.productText} maxLength={150} onChange={set('productText')} className={bd('product')} />
+                  {catalogOk && <button type="button" className="mt-1 text-[11px] font-semibold text-brand" onClick={() => setF({ ...f, productMode: 'catalogo', productText: '' })}>Elegir del catálogo</button>}
+                </Field>}
+            {prods.error && <p className="text-[11px] text-ink-3">No se pudo cargar el catálogo de productos; puedes escribir el nombre.</p>}
             <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Dosis" error={errs.dose}><div className="flex gap-2"><Input type="number" min={0} step="any" value={f.dose} onChange={set('dose')} className={errs.dose ? 'border-danger' : ''} /><Select value={f.unit} onChange={set('unit')} className="w-44">{UNITS.map(u => <option key={u}>{u}</option>)}</Select></div></Field>
-              <Field label="Área tratada (ha)" error={errs.area}><Input type="number" min={0} step="0.1" value={f.area} onChange={set('area')} className={errs.area ? 'border-danger' : ''} /></Field>
+              <Field label="Dosis" error={errs.dose}><div className="flex gap-2"><Input type="number" min={0} step="any" inputMode="decimal" value={f.dose} onChange={set('dose')} className={bd('dose')} /><Select value={form.doseUnitId} onChange={set('doseUnitId')} className="w-44" disabled={!dUnits.length}>{dUnits.map(u => <option key={u.id} value={u.id}>{u.symbol}</option>)}</Select></div></Field>
+              <Field label="Área tratada" error={errs.area}><div className="flex gap-2"><Input type="number" min={0} step="any" inputMode="decimal" value={f.area} onChange={set('area')} className={bd('area')} /><Select value={form.areaUnitId} onChange={set('areaUnitId')} className="w-28" disabled={!aUnits.length}>{aUnits.map(u => <option key={u.id} value={u.id}>{u.symbol}</option>)}</Select></div></Field>
             </div>
-            <Field label="Persona responsable" error={errs.who}><Input value={f.who} onChange={set('who')} /></Field>
+            <Field label="Persona responsable" error={errs.who}><Input value={f.who} maxLength={150} onChange={set('who')} className={bd('who')} /></Field>
+            <Field label="Observaciones (opcional)" error={errs.note}><Textarea rows={2} maxLength={1000} value={f.note} onChange={set('note')} /></Field>
             {m.error && <ErrorBox error={m.error} />}
-            <div className="flex justify-center gap-3 pt-2"><Button disabled={m.isPending} onClick={go}>Guardar aplicación</Button><Button variant="secondary" onClick={() => nav('/productor/aplicaciones')}>Cancelar</Button></div>
+            <div className="flex justify-center gap-3 pt-2"><Button disabled={m.isPending || unitsMissing || units.isLoading} onClick={go}>{m.isPending ? 'Guardando…' : 'Guardar aplicación'}</Button><Button variant="secondary" onClick={() => nav('/productor/aplicaciones')}>Cancelar</Button></div>
           </div>
       </FormLayout>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ Cosecha */
+/* ------------------------------------------------------------------ Cosecha (PW04) */
 export function Harvests() {
   usePageMeta('Cosecha', 'Cosecha esperada y real de tus lotes'); const q = useHarvests(); const nav = useNavigate();
   return (
     <div className="space-y-4">
-      <PageActions intro="Registra cuándo esperas cosechar y cuándo cosechaste."><Button onClick={() => nav('/productor/cosecha/registrar')}>Registrar cosecha</Button></PageActions>
-      <Section title="Cosecha por lote">
-        <Q q={q}>{hs => <DataTable rows={hs} rowKey={h => h.lotId} noun="registros" footnote="La cosecha es autoreporte: queda en tu historial y no cambia el resultado de la inspección oficial." columns={[
+      <PageActions intro="Registra cuándo esperas cosechar y, cuando cosechas, completa la cosecha real."><Button onClick={() => nav('/productor/cosecha/registrar')}>Registrar cosecha</Button></PageActions>
+      <Section title="Mis cosechas">
+        <Q q={q}>{hs => <DataTable rows={hs} rowKey={h => h.registroId} noun="registros" empty="Aún no has registrado cosechas." footnote="La cosecha es autoreporte: queda en tu historial y no cambia el resultado de la inspección oficial. Cada corrección crea una versión nueva; la anterior se conserva." columns={[
           { header: 'Lote', cell: h => <b>{h.lotLabel}</b> },
-          { header: 'Cosecha esperada', cell: h => h.expectedDate ? <span><b>{fDate(h.expectedDate)}</b>{h.expectedKg ? ` · ${h.expectedKg} kg` : ''}</span> : <None /> },
-          { header: 'Cosecha real', cell: h => h.actualDate ? <span><b>{fDate(h.actualDate)}</b>{h.actualKg ? ` · ${h.actualKg} kg` : ''}</span> : <None /> },
-          { header: 'Registro', cell: h => h.expectedDate || h.actualDate ? <Badge tone="info">Autoreporte</Badge> : <None>—</None> },
-          { header: '', cell: h => <button className="text-[12px] font-semibold text-brand" onClick={() => nav(`/productor/cosecha/registrar?lote=${h.lotId}`)}>{h.expectedDate && !h.actualDate ? 'Registrar cosecha real' : 'Registrar'} ›</button> }]} />}</Q>
+          { header: 'Cosecha esperada', cell: h => <span><b>{fDate(h.expectedDate)}</b> · {fDec(h.expectedVolume)} {h.unit}</span> },
+          { header: 'Cosecha real', cell: h => h.actualDate ? <span><b>{fDate(h.actualDate)}</b>{h.actualVolume != null ? ` · ${fDec(h.actualVolume)} ${h.unit}` : ''}</span> : <None>Pendiente</None> },
+          { header: 'Registro', cell: h => <span className="flex items-center gap-1.5"><Badge tone={lineageTone(h.lineage)}>{h.lineage}</Badge>{h.version > 1 && <span className="text-[10px] text-ink-3">v{h.version}</span>}</span> },
+          { header: '', cell: h => <button className="text-[12px] font-semibold text-brand" onClick={() => nav(`/productor/cosecha/registrar?registro=${encodeURIComponent(h.registroId)}`)}>{h.actualDate ? 'Corregir cosecha real' : 'Registrar cosecha real'} ›</button> }]} />}</Q>
       </Section>
     </div>
   );
 }
 
+/** Alta de una cosecha nueva (`?lote=`) o cosecha real de una existente (`?registro=`, nueva versión). */
 export function NewHarvest() {
-  usePageMeta('Registrar cosecha', 'Cosecha · nuevo registro'); const lots = useLots(); const nav = useNavigate(); const qc = useQueryClient(); const toast = useToast(); const [sp] = useSearchParams();
-  const [f, setF] = useState({ lotId: sp.get('lote') ?? '', expectedDate: '', expectedKg: '', actualDate: '', actualKg: '' }); const [errs, setErrs] = useState<Record<string, string>>({});
-  const m = useMutation({ mutationFn: () => services.producer.saveHarvest({ lotId: f.lotId, expectedDate: f.expectedDate || undefined, expectedKg: f.expectedKg ? Number(f.expectedKg) : undefined, actualDate: f.actualDate || undefined, actualKg: f.actualKg ? Number(f.actualKg) : undefined }), onSuccess: () => { qc.invalidateQueries(); toast('Cosecha guardada.'); nav('/productor/cosecha'); } });
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const [sp] = useSearchParams(); const registro = sp.get('registro');
+  return registro ? <HarvestRealVersion registroId={registro} /> : <NewHarvestForm />;
+}
+
+function NewHarvestForm() {
+  usePageMeta('Registrar cosecha', 'Cosecha · nuevo registro'); const lots = useLotOptions(); const units = useUnits(); const hv = useHarvests(); const nav = useNavigate(); const qc = useQueryClient(); const toast = useToast(); const [sp] = useSearchParams();
+  const vUnits = useMemo(() => volumeUnits(units.data ?? []), [units.data]);
+  const [f, setF] = useState<HarvestForm>({ lotId: sp.get('lote') ?? '', expectedDate: '', expectedVolume: '', unitId: '', actualDate: '', actualVolume: '' }); const [errs, setErrs] = useState<Record<string, string>>({});
+  const form: HarvestForm = { ...f, unitId: f.unitId || defaultUnit(vUnits, 'kg') };
+  const op = useRef<OperacionAlta | null>(null);
+  const m = useMutation({
+    mutationFn: (input: ReturnType<typeof toHarvestInput>) => services.producer.registerHarvest(input),
+    onSuccess: async () => { op.current = null; await invalidateAfterSelfReport(qc, 'harvests'); toast('Cosecha registrada.'); nav('/productor/cosecha'); },
+  });
+  const set = (k: keyof HarvestForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const open = f.lotId ? openHarvestOf(hv.data ?? [], f.lotId) : undefined;
   const go = () => {
-    const e: Record<string, string> = {};
-    if (!f.lotId) e.lotId = 'Selecciona el lote.'; if (!f.expectedDate && !f.actualDate) e.expectedDate = 'Registra la cosecha esperada o la real.';
-    if (f.expectedDate && !f.expectedKg) e.expectedKg = 'Indica el volumen esperado.'; if (f.actualDate && !f.actualKg) e.actualKg = 'Indica el volumen real.';
-    if ((f.expectedKg && Number(f.expectedKg) <= 0)) e.expectedKg = 'El volumen debe ser mayor que 0.'; if (f.actualKg && Number(f.actualKg) <= 0) e.actualKg = 'El volumen debe ser mayor que 0.';
-    if (f.actualDate && f.actualDate > todayIso()) e.actualDate = 'La cosecha real no puede ser futura.'; setErrs(e); if (!Object.keys(e).length) m.mutate();
+    const e = validateHarvest(form, { today: todayIso(), harvests: hv.data ?? [] }); setErrs(e);
+    if (Object.keys(e).length) return;
+    const o = operacionPara(op.current, fingerprint(form), () => isoConZona(new Date())); op.current = o;
+    m.mutate(toHarvestInput(form, o));
   };
   const n = Object.keys(errs).length; const bd = (k: string) => (errs[k] ? 'border-danger' : '');
+  const unitsMissing = units.isSuccess && !vUnits.length;
   return (
     <div><BackLink to="/productor/cosecha">Volver a Cosecha</BackLink>
-      <FormLayout title="Datos de la cosecha" errorCount={n} aside={<><p>Puedes registrar solo la cosecha esperada y completar la real después.</p><p>Tu registro queda como autoreporte y no cambia el resultado de la inspección oficial.</p></>}>
+      <FormLayout title="Datos de la cosecha" errorCount={n} aside={<><p>La cosecha esperada es obligatoria; la real puedes completarla después desde el listado.</p><p>Solo puede haber una cosecha abierta (sin cosecha real) por lote.</p><p>Tu registro queda como autoreporte y no cambia el resultado de la inspección oficial.</p></>}>
           <div className="space-y-3">
-            <Field label="Lote" error={errs.lotId}><Select value={f.lotId} onChange={set('lotId')} className={bd('lotId')}><option value="">Selecciona un lote</option>{lots.data?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
-            <div className="text-[12px] font-semibold">Cosecha esperada</div><div className="grid grid-cols-2 gap-3"><Field label="Fecha" error={errs.expectedDate}><Input type="date" value={f.expectedDate} onChange={set('expectedDate')} className={bd('expectedDate')} /></Field><Field label="Volumen (kg)" error={errs.expectedKg}><Input type="number" min={0} value={f.expectedKg} onChange={set('expectedKg')} className={bd('expectedKg')} /></Field></div>
-            <div className="text-[12px] font-semibold">Cosecha real</div><div className="grid grid-cols-2 gap-3"><Field label="Fecha" error={errs.actualDate}><Input type="date" max={todayIso()} value={f.actualDate} onChange={set('actualDate')} className={bd('actualDate')} /></Field><Field label="Volumen (kg)" error={errs.actualKg}><Input type="number" min={0} value={f.actualKg} onChange={set('actualKg')} className={bd('actualKg')} /></Field></div>
+            {lots.error && <ErrorBox error={lots.error} />}
+            {units.error && <ErrorBox error={units.error} />}
+            {hv.error && <ErrorBox error={hv.error} />}
+            {unitsMissing && <Notice tone="warn" title="Faltan unidades en el catálogo">El catálogo institucional de unidades no tiene unidades de masa o volumen. Pide al administrador que las registre.</Notice>}
+            <Field label="Lote" error={errs.lotId}><Select value={f.lotId} onChange={set('lotId')} className={bd('lotId')} disabled={lots.isLoading}><option value="">{lots.isLoading ? 'Cargando lotes…' : 'Selecciona un lote'}</option>{lots.data?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+            {open && <Notice tone="warn" title="Este lote ya tiene una cosecha abierta">Esperada el {fDate(open.expectedDate)}. <button className="font-semibold underline" onClick={() => nav(`/productor/cosecha/registrar?registro=${encodeURIComponent(open.registroId)}`)}>Registrar su cosecha real</button></Notice>}
+            <div className="text-[12px] font-semibold">Cosecha esperada</div>
+            <div className="grid gap-3 md:grid-cols-2"><Field label="Fecha" error={errs.expectedDate}><Input type="date" value={f.expectedDate} onChange={set('expectedDate')} className={bd('expectedDate')} /></Field>
+              <Field label="Volumen" error={errs.expectedVolume || errs.unitId}><div className="flex gap-2"><Input type="number" min={0} step="any" inputMode="decimal" value={f.expectedVolume} onChange={set('expectedVolume')} className={bd('expectedVolume')} /><Select value={form.unitId} onChange={set('unitId')} className="w-28" disabled={!vUnits.length}>{vUnits.map(u => <option key={u.id} value={u.id}>{u.symbol}</option>)}</Select></div></Field></div>
+            <div className="text-[12px] font-semibold">Cosecha real (opcional)</div>
+            <div className="grid gap-3 md:grid-cols-2"><Field label="Fecha" error={errs.actualDate}><Input type="date" max={todayIso()} value={f.actualDate} onChange={set('actualDate')} className={bd('actualDate')} /></Field>
+              <Field label="Volumen" error={errs.actualVolume} hint="En la misma unidad del volumen esperado."><Input type="number" min={0} step="any" inputMode="decimal" value={f.actualVolume} onChange={set('actualVolume')} className={bd('actualVolume')} /></Field></div>
             {m.error && <ErrorBox error={m.error} />}
-            <div className="flex justify-center gap-3 pt-2"><Button disabled={m.isPending} onClick={go}>Guardar cosecha</Button><Button variant="secondary" onClick={() => nav('/productor/cosecha')}>Cancelar</Button></div>
+            <div className="flex justify-center gap-3 pt-2"><Button disabled={m.isPending || unitsMissing || units.isLoading || !!open} onClick={go}>{m.isPending ? 'Guardando…' : 'Guardar cosecha'}</Button><Button variant="secondary" onClick={() => nav('/productor/cosecha')}>Cancelar</Button></div>
           </div>
       </FormLayout>
     </div>
+  );
+}
+
+function HarvestRealVersion({ registroId }: { registroId: string }) {
+  usePageMeta('Cosecha real', 'Cosecha · nueva versión del registro'); const hv = useHarvests();
+  return (
+    <div><BackLink to="/productor/cosecha">Volver a Cosecha</BackLink>
+      <Q q={hv}>{hs => { const h = hs.find(x => x.registroId === registroId); return h ? <HarvestRealForm key={h.registroId} h={h} /> : <Notice tone="warn" title="No se encontró la cosecha">Puede haber sido anulada o no pertenecer a tus lotes.</Notice>; }}</Q>
+    </div>
+  );
+}
+
+function HarvestRealForm({ h }: { h: Harvest }) {
+  const nav = useNavigate(); const qc = useQueryClient(); const toast = useToast();
+  const [f, setF] = useState<HarvestRealForm>({ actualDate: h.actualDate ?? '', actualVolume: h.actualVolume != null ? String(h.actualVolume) : '', reason: '' }); const [errs, setErrs] = useState<Record<string, string>>({});
+  const m = useMutation({
+    mutationFn: () => services.producer.versionHarvest(toHarvestRealVersion(h, f)),
+    onSuccess: async () => { await invalidateAfterSelfReport(qc, 'harvests'); toast(h.actualDate ? 'Cosecha real corregida.' : 'Cosecha real registrada.'); nav('/productor/cosecha'); },
+    // 412: otra versión se guardó antes. Se recarga la vigente para que el usuario revise y reintente.
+    onError: err => { if (err instanceof ApiError && err.status === 412) qc.invalidateQueries({ queryKey: ['harvests'] }); },
+  });
+  const set = (k: keyof HarvestRealForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const go = () => { const e = validateHarvestReal(f, { today: todayIso(), harvest: h }); setErrs(e); if (!Object.keys(e).length) m.mutate(); };
+  const bd = (k: string) => (errs[k] ? 'border-danger' : '');
+  return (
+    <FormLayout title={h.actualDate ? 'Corregir la cosecha real' : 'Registrar la cosecha real'} subtitle={`${h.lotLabel} · versión vigente ${h.version}`} errorCount={Object.keys(errs).length} aside={<><p>Se guarda como una versión nueva del mismo registro; la anterior queda en el historial.</p><p>Si alguien guardó otra versión antes, verás un aviso y deberás revisar los datos.</p></>}>
+      <div className="space-y-3">
+        <DescriptionList rows={[['Lote', h.lotLabel], ['Cosecha esperada', `${fDate(h.expectedDate)} · ${fDec(h.expectedVolume)} ${h.unit}`]]} />
+        <div className="grid gap-3 md:grid-cols-2"><Field label="Fecha real" error={errs.actualDate}><Input type="date" max={todayIso()} value={f.actualDate} onChange={set('actualDate')} className={bd('actualDate')} /></Field>
+          <Field label={`Volumen real (${h.unit})`} error={errs.actualVolume}><Input type="number" min={0} step="any" inputMode="decimal" value={f.actualVolume} onChange={set('actualVolume')} className={bd('actualVolume')} /></Field></div>
+        <Field label="Motivo del cambio" error={errs.reason} hint="Entre 5 y 500 caracteres."><Textarea rows={2} maxLength={500} value={f.reason} onChange={set('reason')} className={bd('reason')} /></Field>
+        {m.error && <ErrorBox error={m.error} />}
+        <div className="flex justify-center gap-3 pt-2"><Button disabled={m.isPending} onClick={go}>{m.isPending ? 'Guardando…' : 'Guardar cosecha real'}</Button><Button variant="secondary" onClick={() => nav('/productor/cosecha')}>Cancelar</Button></div>
+      </div>
+    </FormLayout>
   );
 }
 

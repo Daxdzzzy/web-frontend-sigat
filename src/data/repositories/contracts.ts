@@ -4,7 +4,7 @@
  */
 import type {
   SessionUser, Farm, Lot, LotControl, Trap, FieldRecord, ReviewAction, ActivityItem, HistoryEntry, Planning, NewPlanningInput, Recipient,
-  Application, Harvest, LotStatusSummary, AppNotification, ProducerCropLot, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard, TimelineItem,
+  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, LotStatusSummary, AppNotification, ProducerCropLot, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard, TimelineItem,
 } from '../models/types';
 
 export interface AuthRepository {
@@ -48,10 +48,22 @@ export interface PlanningRepository {
 export interface ProducerRepository {
   cropLots(): Promise<ProducerCropLot[]>;
   lotStatus(lotId: string): Promise<LotStatusSummary>;
-  applications(): Promise<Application[]>;
-  registerApplication(a: Omit<Application, 'id' | 'lotLabel'>): Promise<Application>;
-  harvests(): Promise<Harvest[]>;
-  saveHarvest(h: { lotId: string; expectedDate?: string; expectedKg?: number; actualDate?: string; actualKg?: number }): Promise<Harvest>;
+  /** GET /aplicaciones (todas las páginas). `lotId` filtra en el servidor (`lote_id`). */
+  applications(lotId?: string): Promise<Application[]>;
+  /** POST /aplicaciones. Idempotente por `registroId`. */
+  registerApplication(a: NewApplicationInput): Promise<Application>;
+  /** GET /cosechas (todas las páginas). */
+  harvests(lotId?: string): Promise<Harvest[]>;
+  /** POST /cosechas: alta de una cosecha nueva. */
+  registerHarvest(h: NewHarvestInput): Promise<Harvest>;
+  /** POST /cosechas/{registro_id}/versiones: corrige (p. ej. registra la cosecha real) o anula. */
+  versionHarvest(v: HarvestVersionInput): Promise<Harvest>;
+  /** Lotes que el productor puede elegir en sus formularios (GET /lotes). */
+  lotOptions(): Promise<LotOption[]>;
+  /** Catálogo institucional `unidad_medida`. */
+  units(): Promise<MeasureUnit[]>;
+  /** Catálogo `producto_fitosanitario` (puede estar vacío hasta que el ICA lo cargue). */
+  products(): Promise<ProductOption[]>;
   history(): Promise<{ id: string; at: string; lotId: string; what: string; by: string; kind: 'Visitas del técnico' | 'Aplicaciones' | 'Cosecha'; origin: 'Inspección oficial' | 'Autoreporte' }[]>;
   timeline(): Promise<TimelineItem[]>;
 }

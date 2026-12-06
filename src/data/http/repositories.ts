@@ -13,17 +13,19 @@
  *   respuesta (nombres de la BD en español) al tipo de `models/types.ts`, como hace `toSessionUser`.
  */
 import type {
-  AuthRepository, LotRepository, ReviewRepository, PlanningRepository, ProducerRepository, AdminRepository, ProgramRepository, NotificationRepository,
+  AuthRepository, LotRepository, ReviewRepository, PlanningRepository, AdminRepository, ProgramRepository, NotificationRepository,
 } from '../repositories/contracts';
 import type {
-  SessionUser, Role, UserRole, NewUserInput, UpdateUserInput, Farm, Lot, LotControl, Trap, FieldRecord, ActivityItem, HistoryEntry, Planning, Recipient, Application, Harvest, LotStatusSummary,
-  AppNotification, ProducerCropLot, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard, TimelineItem,
+  SessionUser, Role, UserRole, NewUserInput, UpdateUserInput, Farm, Lot, LotControl, Trap, FieldRecord, ActivityItem, HistoryEntry, Planning, Recipient,
+  AppNotification, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard,
 } from '../models/types';
 import { env } from '@/config/env';
 import { http, tokenStore, deviceStore, ApiError } from './client';
 import { API } from './endpoints';
+import { todas, type ApiPagina } from './pagination';
 
-type ProducerHistoryRow = Awaited<ReturnType<ProducerRepository['history']>>[number];
+/** El repositorio del productor y sus adaptadores (contrato ↔ pantallas) viven en `producer.ts`. */
+export { httpProducer } from './producer';
 
 /* ------------------------------------------------------------------ autenticación */
 /** `UsuarioSesion` del backend (GET /auth/sesion y `user` del login). */
@@ -98,22 +100,6 @@ export const httpAuth: AuthRepository = {
   },
 };
 
-/* ------------------------------------------------------------------ paginación */
-/** Respuesta paginada del backend: `{items, siguiente}` (cursor opaco). */
-interface ApiPagina<T> { items: T[]; siguiente: string | null }
-/** Recorre todas las páginas (el backend devuelve hasta 200 por página). */
-async function todas<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T[]> {
-  const out: T[] = [];
-  let cursor: string | undefined;
-  for (let i = 0; i < 50; i++) {
-    const r = await http.get<ApiPagina<T>>(path, { ...query, cursor });
-    out.push(...(r?.items ?? []));
-    if (!r?.siguiente) break;
-    cursor = r.siguiente;
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------ predio */
 /** `PredioAccesible` de GET /yo/predios. */
 interface ApiPredioAccesible { pred_id: number; pred_nombre: string; origen: 'asignacion' | 'propietario' | 'global' }
@@ -176,18 +162,6 @@ export const httpPlanning: PlanningRepository = {
   respond: (id, decision, reason) => decision === 'Aceptada'
     ? http.post<Planning>(API.planningAccept(id), { observacion: reason?.trim() || undefined })
     : http.post<Planning>(API.planningReject(id), { motivo: reason?.trim() ?? '' }),
-};
-
-/* ------------------------------------------------------------------ productor */
-export const httpProducer: ProducerRepository = {
-  cropLots: () => http.get<ProducerCropLot[]>(API.producer.lots),
-  lotStatus: lotId => http.get<LotStatusSummary>(API.producer.lotStatus(lotId)),
-  applications: () => http.get<Application[]>(API.producer.applications),
-  registerApplication: a => http.post<Application>(API.producer.applications, a),
-  harvests: () => http.get<Harvest[]>(API.producer.harvests),
-  saveHarvest: h => http.post<Harvest>(API.producer.harvests, h),
-  history: () => http.get<ProducerHistoryRow[]>(API.producer.history),
-  timeline: () => http.get<TimelineItem[]>(API.producer.history),
 };
 
 /* ------------------------------------------------------------------ administración: usuarios */

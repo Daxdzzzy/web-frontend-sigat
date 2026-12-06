@@ -104,8 +104,61 @@ export interface Planning {
 export interface NewPlanningInput { kind: PlanningKind; recipientId: string; date: string; dateEnd?: string; lotIds: string[]; activity?: string; documentName?: string; observations?: string; document?: File }
 export interface Recipient { id: string; name: string; subtitle: string }
 
-export interface Application { id: string; lotId: string; lotLabel: string; at: string; product: string; dose: string; areaHa?: number; responsible?: string; note?: string }
-export interface Harvest { lotId: string; lotLabel: string; expectedDate?: string; expectedKg?: number; actualDate?: string; actualKg?: number; source: 'Autoreporte' }
+/* ---------------------------------------------------------- autorreportes del productor (PW03/PW04) */
+/** `Linaje` del backend: inspección oficial (técnico) o autorreporte (productor). */
+export type RecordLineage = 'Inspección oficial' | 'Autoreporte';
+
+/** Versión vigente de una aplicación (`Aplicacion` del backend). Decimales ya convertidos a número. */
+export interface Application {
+  id: string;              // apli_id (id de la versión)
+  registroId: string;      // apli_registro_id (estable entre versiones)
+  version: number;
+  lotId: string; lotLabel: string;
+  at: string;              // t_observacion (ISO con zona)
+  productId: string | null; product: string;
+  dose: number; doseUnit: string;
+  area: number; areaUnit: string;
+  responsible: string | null; note: string | null;
+  lineage: RecordLineage; capturedAt: string; voided: boolean;
+}
+
+/** Versión vigente de una cosecha (`Cosecha` del backend). */
+export interface Harvest {
+  id: string;              // cose_id
+  registroId: string;      // cose_registro_id
+  version: number;
+  lotId: string; lotLabel: string;
+  expectedDate: string; expectedVolume: number;
+  actualDate: string | null; actualVolume: number | null;
+  unit: string;            // símbolo de la unidad del volumen (p. ej. «kg»)
+  method: string | null; note: string | null;
+  lineage: RecordLineage; observedAt: string; voided: boolean;
+}
+
+/** Unidad del catálogo institucional `unidad_medida`. */
+export interface MeasureUnit { id: string; symbol: string; name: string; magnitude: string }
+/** Producto del catálogo `producto_fitosanitario`. */
+export interface ProductOption { id: string; name: string }
+/** Lote seleccionable en los formularios del productor (GET /lotes). */
+export interface LotOption { id: string; name: string; areaHa: number | null }
+
+/** Alta de aplicación. Los decimales viajan como texto normalizado (`"2.5"`) para no perder precisión. */
+export interface NewApplicationInput {
+  registroId: string; lotId: string; observedAt: string;
+  productId?: string; productText?: string;
+  dose: string; doseUnitId: string; area: string; areaUnitId: string;
+  responsibleName: string; note?: string;
+}
+export interface NewHarvestInput {
+  registroId: string; lotId: string; observedAt: string;
+  expectedDate: string; expectedVolume: string; volumeUnitId: string;
+  actualDate?: string; actualVolume?: string; method?: string; note?: string;
+}
+/** Nueva versión de una cosecha: corregir (con cambios) o anular. */
+export interface HarvestVersionInput {
+  registroId: string; expectedVersion: number; action: 'corregir' | 'anular'; reason: string;
+  changes?: { expectedDate?: string; expectedVolume?: string; actualDate?: string | null; actualVolume?: string | null };
+}
 export interface TimelineItem { at: string; title: string; subtitle: string; badge: 'Inspección oficial' | 'Autoreporte' }
 
 export interface LotStatusSummary {
