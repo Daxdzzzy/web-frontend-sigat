@@ -11,13 +11,14 @@
  *   salen, pero el adaptador las descarta también por si el servidor cambia ese criterio.
  */
 import type {
-  Application, Harvest, HarvestVersionInput, LotOption, MeasureUnit, NewApplicationInput, NewHarvestInput,
-  ProductOption, RecordLineage, ProducerCropLot, LotStatusSummary, TimelineItem,
+  ActivityEntry, ActivityFilters, ActivityEntryKind, Application, CropSummary, Harvest, HarvestVersionInput, LotOption, MeasureUnit, NewApplicationInput, NewHarvestInput,
+  OwnProfile, ProductOption, RecordLineage, ProducerCropLot, LotStatusSummary, TimelineItem,
 } from '../models/types';
 import type { ProducerRepository } from '../repositories/contracts';
 import { http, ApiError } from './client';
 import { API } from './endpoints';
 import { todas } from './pagination';
+import { PANTALLA_A_ESTADO, toPlanning, type ApiPlanificacion } from './planning';
 
 /* ------------------------------------------------------------------ contrato del backend */
 type ApiDecimal = string | number;
@@ -138,6 +139,56 @@ export const toLotOption = (l: ApiLote): LotOption => ({
   id: String(l.lote_id), name: l.lote_descripcion, areaHa: aNumeroONull(l.lote_area, 'lote_area'),
 });
 
+/* ------------------------------------------------------------------ historial, perfil y cultivo */
+/** `EntradaActividad`. */
+export interface ApiEntradaActividad {
+  lote_id: number; lote_descripcion: string;
+  tipo: ActivityEntryKind; registro_id: string; t_observacion: string;
+  usua_id: number; autor: string; rol_autor: string; linaje: ApiLinaje; titulo: string; detalle: string | null;
+}
+/** `PerfilPropio`. */
+export interface ApiPerfilPropio {
+  usua_id: number; nombre: string; usuario: string; correo: string | null; telefono: string | null;
+  rol: string; rol_descripcion: string; foto_arch_id: string | null; foto_url?: string | null; actualizado_en: string | null;
+}
+/** `CultivoProductor` (solo la parte general; los lotes se traducen en la etapa de PW01/PW02). */
+export interface ApiCultivoProductor {
+  cultivo: string | null; vigilancia_activa: boolean; lotes_revisados: number;
+  ultima_visita: string | null; ultima_aplicacion: string | null; ultimo_mtd: string | null; lotes: unknown[];
+}
+
+/** `rol_autor` llega como código de rol (`RolCodigo`); en pantalla se muestra su nombre. */
+export const ROL_AUTOR: Record<string, string> = { PRODUCTOR: 'Productor', TECNICO: 'Técnico', AGRONOMO_SUPERVISOR: 'Agrónomo', ADMINISTRADOR: 'Administrador' };
+const TIPOS: readonly ActivityEntryKind[] = ['vigilancia', 'aplicacion', 'cosecha', 'correccion', 'hallazgo', 'etapa'];
+export const toActivity = (a: ApiEntradaActividad): ActivityEntry => {
+  if (!TIPOS.includes(a.tipo)) throw invalida('tipo', a.tipo);
+  return {
+    key: `${a.tipo}:${a.registro_id}:${a.lote_id}:${a.t_observacion}`,
+    registroId: a.registro_id, kind: a.tipo, at: a.t_observacion,
+    lotId: String(a.lote_id), lotLabel: a.lote_descripcion,
+    title: a.titulo, detail: a.detalle,
+    author: a.autor, authorRole: ROL_AUTOR[a.rol_autor] ?? a.rol_autor, authorId: String(a.usua_id),
+    lineage: linaje(a.linaje),
+  };
+};
+const LINAJE_API: Record<RecordLineage, ApiLinaje> = { 'Inspección oficial': 'inspeccion_oficial', Autoreporte: 'autorreporte' };
+/** Filtros de la pantalla → parámetros de GET /actividad. */
+export const toActividadQuery = (f: ActivityFilters = {}) => ({
+  lote_id: f.lotId ? aEntero(f.lotId, 'lote') : undefined,
+  tipo: f.kind, linaje: f.lineage ? LINAJE_API[f.lineage] : undefined,
+  desde: f.since, hasta: f.until,
+});
+
+export const toOwnProfile = (p: ApiPerfilPropio): OwnProfile => ({
+  id: String(p.usua_id), name: p.nombre, username: p.usuario, email: p.correo, phone: p.telefono,
+  role: p.rol, roleLabel: p.rol_descripcion, photoUrl: p.foto_url ?? null, updatedAt: p.actualizado_en,
+});
+
+export const toCropSummary = (c: ApiCultivoProductor): CropSummary => ({
+  crop: c.cultivo, surveillanceActive: c.vigilancia_activa, lotCount: c.lotes.length, trapsReviewed: c.lotes_revisados,
+  lastVisit: c.ultima_visita, lastApplication: c.ultima_aplicacion,
+});
+
 /** Más reciente primero; a igual instante, por identificador (orden estable). */
 const porInstanteDesc = <T>(instante: (x: T) => string, id: (x: T) => string) => (a: T, b: T) =>
   (Date.parse(instante(b)) - Date.parse(instante(a))) || id(a).localeCompare(id(b));
@@ -212,11 +263,30 @@ export function toNuevaVersionCosecha(v: HarvestVersionInput): ApiNuevaVersion {
 
 /* ------------------------------------------------------------------ repositorio HTTP */
 export const httpProducer: ProducerRepository = {
-  // PENDIENTES (siguientes etapas: PW01/PW02/PW02b/PW05): aún sin traducción del contrato.
+  // PENDIENTES (siguiente etapa: PW01/PW02/PW02b): aún sin traducción del contrato.
   cropLots: () => http.get<ProducerCropLot[]>(API.producer.lots),
   lotStatus: lotId => http.get<LotStatusSummary>(API.producer.lotStatus(lotId)),
-  history: () => http.get<Awaited<ReturnType<ProducerRepository['history']>>>(API.producer.history),
   timeline: () => http.get<TimelineItem[]>(API.producer.history),
+
+  // PW05: el servidor filtra (lote, tipo, linaje, rango) y solo devuelve lo visible para el usuario.
+  history: async f => (await todas<ApiEntradaActividad>(API.producer.history, toActividadQuery(f))).map(toActivity),
+  // PW06
+  profile: async () => toOwnProfile(await http.get<ApiPerfilPropio>(API.profile)),
+  cropSummary: async () => toCropSummary(await http.get<ApiCultivoProductor>(API.producer.lots)),
+  // PW07: bandeja «recibidas» (el productor es el destinatario) y estado en el servidor.
+  async plannings(f = {}) {
+    const filas = await todas<ApiPlanificacion>(API.plannings, { bandeja: f.inbox ?? 'recibidas', estado: f.status ? PANTALLA_A_ESTADO[f.status] : undefined });
+    return filas.map(toPlanning);
+  },
+  planning: async id => toPlanning(await http.get<ApiPlanificacion>(API.planning(id))),
+  async respondPlanning(id, decision, text) {
+    const t = text?.trim() ?? '';
+    if (decision === 'Rechazada') {
+      if (t.length < 10 || t.length > 500) throw new ApiError('El motivo del rechazo debe tener entre 10 y 500 caracteres.', 0);
+      return toPlanning(await http.post<ApiPlanificacion>(API.planningReject(id), { motivo: t }));
+    }
+    return toPlanning(await http.post<ApiPlanificacion>(API.planningAccept(id), { observacion: t || null }));
+  },
 
   async applications(lotId) {
     const filas = await todas<ApiAplicacion>(API.producer.applications, { lote_id: lotId ? aEntero(lotId, 'lote') : undefined });

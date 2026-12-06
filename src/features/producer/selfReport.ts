@@ -6,6 +6,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Harvest, HarvestVersionInput, LotOption, MeasureUnit, NewApplicationInput, NewHarvestInput } from '@/data/models/types';
 import { decimalTexto } from '@/data/http/producer';
+import { fechaLocal } from '@/core/utils/registro';
 import type { OperacionAlta } from '@/core/utils/registro';
 
 /* ------------------------------------------------------------------ consultas */
@@ -32,6 +33,12 @@ export const areaUnits = (us: MeasureUnit[]) => us.filter(u => u.magnitude === '
 export const volumeUnits = (us: MeasureUnit[]) => us.filter(u => u.magnitude === 'masa' || u.magnitude === 'volumen');
 /** Unidad por omisión: la del símbolo preferido si existe; si no, la primera. Nunca inventa una. */
 export const defaultUnit = (us: MeasureUnit[], preferido?: string) => (us.find(u => u.symbol === preferido) ?? us[0])?.id ?? '';
+
+/** Días transcurridos desde un instante, contados sobre el día LOCAL que se muestra (no el día UTC del ISO). */
+export function diasDesde(iso: string, hoy: Date = new Date()): number {
+  const dia = (x: Date) => new Date(`${fechaLocal(x)}T12:00:00`).getTime();
+  return Math.max(0, Math.round((dia(hoy) - dia(new Date(iso))) / 86_400_000));
+}
 
 /** Número con coma decimal para mostrar (`2.5` → `2,5`). */
 export const fDec = (n: number | null | undefined) => (n == null ? '—' : String(n).replace('.', ','));

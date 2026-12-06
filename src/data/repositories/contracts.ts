@@ -4,7 +4,7 @@
  */
 import type {
   SessionUser, Farm, Lot, LotControl, Trap, FieldRecord, ReviewAction, ActivityItem, HistoryEntry, Planning, NewPlanningInput, Recipient,
-  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, LotStatusSummary, AppNotification, ProducerCropLot, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard, TimelineItem,
+  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, ActivityEntry, ActivityFilters, OwnProfile, CropSummary, ProducerPlanning, PlanningFilters, LotStatusSummary, AppNotification, ProducerCropLot, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard, TimelineItem,
 } from '../models/types';
 
 export interface AuthRepository {
@@ -64,8 +64,19 @@ export interface ProducerRepository {
   units(): Promise<MeasureUnit[]>;
   /** Catálogo `producto_fitosanitario` (puede estar vacío hasta que el ICA lo cargue). */
   products(): Promise<ProductOption[]>;
-  history(): Promise<{ id: string; at: string; lotId: string; what: string; by: string; kind: 'Visitas del técnico' | 'Aplicaciones' | 'Cosecha'; origin: 'Inspección oficial' | 'Autoreporte' }[]>;
+  /** GET /actividad (todas las páginas), con los filtros aplicados en el servidor. */
+  history(filters?: ActivityFilters): Promise<ActivityEntry[]>;
   timeline(): Promise<TimelineItem[]>;
+  /** GET /yo/perfil. */
+  profile(): Promise<OwnProfile>;
+  /** Parte general de GET /productor/cultivo (vigilancia, número de lotes…). */
+  cropSummary(): Promise<CropSummary>;
+  /** GET /planificaciones del productor (bandeja «recibidas» por omisión). */
+  plannings(filters?: PlanningFilters): Promise<ProducerPlanning[]>;
+  /** GET /planificaciones/{id}. */
+  planning(id: string): Promise<ProducerPlanning>;
+  /** POST …/aceptacion `{observacion}` o …/rechazo `{motivo}` (10–500). */
+  respondPlanning(id: string, decision: 'Aceptada' | 'Rechazada', text?: string): Promise<ProducerPlanning>;
 }
 
 export interface AdminRepository {

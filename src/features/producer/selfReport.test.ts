@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { Harvest, LotOption, MeasureUnit } from '@/data/models/types';
 import { operacionPara } from '@/core/utils/registro';
 import {
-  areaUnits, defaultUnit, doseUnits, fingerprint, invalidateAfterSelfReport, producerKeys, toApplicationInput, toHarvestInput, toHarvestRealVersion,
+  areaUnits, defaultUnit, diasDesde, doseUnits, fingerprint, invalidateAfterSelfReport, producerKeys, toApplicationInput, toHarvestInput, toHarvestRealVersion,
   validateApplication, validateHarvest, validateHarvestReal, volumeUnits, type ApplicationForm, type HarvestForm,
 } from './selfReport';
 
@@ -23,6 +23,16 @@ describe('unidades del catálogo por campo', () => {
     expect(defaultUnit(areaUnits(UNITS), 'ha')).toBe('2');
     expect(defaultUnit(doseUnits(UNITS), 'no-existe')).toBe('1');
     expect(defaultUnit([], 'kg')).toBe('');
+  });
+});
+
+describe('días desde una aplicación (día local mostrado, no el día UTC)', () => {
+  it('un instante de la noche local que en UTC ya es el día siguiente cuenta por su día local', () => {
+    const hoy = new Date(2026, 11, 5, 22, 0);
+    const nocheDel3 = new Date(2026, 11, 3, 21, 30).toISOString(); // en UTC-5 es 2026-12-04T02:30Z
+    expect(diasDesde(nocheDel3, hoy)).toBe(2);
+    expect(diasDesde(new Date(2026, 11, 5, 0, 5).toISOString(), hoy)).toBe(0);
+    expect(diasDesde(new Date(2026, 11, 6, 9).toISOString(), hoy)).toBe(0); // nunca negativo
   });
 });
 

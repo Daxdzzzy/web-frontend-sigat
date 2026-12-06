@@ -21,6 +21,7 @@ export const API = {
     passwordReset: '/auth/recuperacion',                    // POST {identificador} → 202
     home: '/yo/inicio',                                     // GET → {datos_al, …}
   },
+  profile: '/yo/perfil',                                    // GET PerfilPropio (foto: PUT/DELETE responden 501)
   farm: '/yo/predios',                                      // GET predios a los que tengo acceso
   farms: '/predios',
   farmById: (id: string) => `/predios/${e(id)}`,

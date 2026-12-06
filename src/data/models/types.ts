@@ -159,6 +159,46 @@ export interface HarvestVersionInput {
   registroId: string; expectedVersion: number; action: 'corregir' | 'anular'; reason: string;
   changes?: { expectedDate?: string; expectedVolume?: string; actualDate?: string | null; actualVolume?: string | null };
 }
+
+/* ---------------------------------------------------------- historial del productor (PW05) */
+/** `EntradaActividad.tipo` del backend. */
+export type ActivityEntryKind = 'vigilancia' | 'aplicacion' | 'cosecha' | 'correccion' | 'hallazgo' | 'etapa';
+/** Entrada del historial (`EntradaActividad`). */
+export interface ActivityEntry {
+  key: string;             // estable para la fila (un mismo registro puede aparecer en varios lotes)
+  registroId: string;
+  kind: ActivityEntryKind;
+  at: string;              // t_observacion (ISO con zona)
+  lotId: string; lotLabel: string;
+  title: string; detail: string | null;
+  author: string; authorRole: string; authorId: string;
+  lineage: RecordLineage;
+}
+/** Filtros que aplica el servidor en GET /actividad. `since`/`until` son instantes ISO con zona. */
+export interface ActivityFilters { lotId?: string; kind?: ActivityEntryKind; lineage?: RecordLineage; since?: string; until?: string }
+
+/* ---------------------------------------------------------- perfil (PW06) */
+/** `PerfilPropio` (GET /yo/perfil). */
+export interface OwnProfile {
+  id: string; name: string; username: string; email: string | null; phone: string | null;
+  role: string; roleLabel: string; photoUrl: string | null; updatedAt: string | null;
+}
+/** Parte general de `CultivoProductor` (GET /productor/cultivo). */
+export interface CropSummary {
+  crop: string | null; surveillanceActive: boolean; lotCount: number; trapsReviewed: number;
+  lastVisit: string | null; lastApplication: string | null;
+}
+
+/* ---------------------------------------------------------- planificaciones del productor (PW07) */
+/** `Planning` con lo que el productor ve además en el detalle. */
+export interface ProducerPlanning extends Planning {
+  lotNames: string[];       // lotes_descripcion (o códigos si no vienen), mismo orden que lotIds
+  responseNote?: string;    // plan_observacion_respuesta
+  respondedBy?: string;     // respondio
+  createdAt: string;
+}
+export type PlanningInbox = 'recibidas' | 'creadas' | 'todas';
+export interface PlanningFilters { inbox?: PlanningInbox; status?: PlanningStatus }
 export interface TimelineItem { at: string; title: string; subtitle: string; badge: 'Inspección oficial' | 'Autoreporte' }
 
 export interface LotStatusSummary {
