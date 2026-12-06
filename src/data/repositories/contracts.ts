@@ -4,7 +4,7 @@
  */
 import type {
   SessionUser, Farm, Lot, LotControl, Trap, FieldRecord, ReviewAction, ActivityItem, HistoryEntry, Planning, NewPlanningInput, Recipient,
-  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, ActivityEntry, ActivityFilters, OwnProfile, CropSummary, ProducerPlanning, PlanningFilters, LotStatusSummary, AppNotification, ProducerCropLot, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard, TimelineItem,
+  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, ActivityEntry, ActivityFilters, OwnProfile, ProducerCrop, ProducerHomeSummary, LotStatus, ProducerPlanning, PlanningFilters, AppNotification, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard,
 } from '../models/types';
 
 export interface AuthRepository {
@@ -46,8 +46,14 @@ export interface PlanningRepository {
 }
 
 export interface ProducerRepository {
-  cropLots(): Promise<ProducerCropLot[]>;
-  lotStatus(lotId: string): Promise<LotStatusSummary>;
+  /** GET /productor/cultivo. */
+  crop(): Promise<ProducerCrop>;
+  /** Bloque `productor` de GET /yo/inicio. */
+  home(): Promise<ProducerHomeSummary>;
+  /** GET /lotes/{id}/resumen. */
+  lotStatus(lotId: string): Promise<LotStatus>;
+  /** GET /lotes/{id}/historial (todas las páginas). */
+  lotHistory(lotId: string): Promise<ActivityEntry[]>;
   /** GET /aplicaciones (todas las páginas). `lotId` filtra en el servidor (`lote_id`). */
   applications(lotId?: string): Promise<Application[]>;
   /** POST /aplicaciones. Idempotente por `registroId`. */
@@ -66,11 +72,8 @@ export interface ProducerRepository {
   products(): Promise<ProductOption[]>;
   /** GET /actividad (todas las páginas), con los filtros aplicados en el servidor. */
   history(filters?: ActivityFilters): Promise<ActivityEntry[]>;
-  timeline(): Promise<TimelineItem[]>;
   /** GET /yo/perfil. */
   profile(): Promise<OwnProfile>;
-  /** Parte general de GET /productor/cultivo (vigilancia, número de lotes…). */
-  cropSummary(): Promise<CropSummary>;
   /** GET /planificaciones del productor (bandeja «recibidas» por omisión). */
   plannings(filters?: PlanningFilters): Promise<ProducerPlanning[]>;
   /** GET /planificaciones/{id}. */

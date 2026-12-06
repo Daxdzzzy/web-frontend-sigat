@@ -20,10 +20,10 @@ export const producerKeys = {
 
 /**
  * Después de guardar un autorreporte se refrescan los listados del mismo tipo y las vistas que lo
- * resumen (inicio, cultivo, estado del lote e historial). Las claves son prefijos: cubren todos los filtros.
+ * resumen (inicio, cultivo, estado y línea de tiempo del lote, historial). Las claves son prefijos: cubren todos los filtros.
  */
 export function invalidateAfterSelfReport(qc: QueryClient, kind: 'applications' | 'harvests') {
-  return Promise.all([kind, 'cropLots', 'lotStatus', 'pHistory'].map(k => qc.invalidateQueries({ queryKey: [k] })));
+  return Promise.all([kind, 'cropLots', 'producerHome', 'lotStatus', 'lotHistory', 'pHistory'].map(k => qc.invalidateQueries({ queryKey: [k] })));
 }
 
 /* ------------------------------------------------------------------ unidades */

@@ -184,9 +184,47 @@ export interface OwnProfile {
   role: string; roleLabel: string; photoUrl: string | null; updatedAt: string | null;
 }
 /** Parte general de `CultivoProductor` (GET /productor/cultivo). */
-export interface CropSummary {
-  crop: string | null; surveillanceActive: boolean; lotCount: number; trapsReviewed: number;
+/* ---------------------------------------------------------- cultivo y estado del lote (PW01/PW02/PW02b) */
+/** `ResultadoConcepto`: concepto de aptitud para exportar. `no_emitido` NO equivale a apto ni a no apto. */
+export type ExportConcept = 'apto' | 'no_apto' | 'no_emitido';
+/** `ResultadoContraste` (RF-024): MTD frente al umbral del programa. */
+export type ThresholdContrast = 'por_debajo_umbral' | 'igual_o_superior_umbral' | 'sin_umbral';
+
+/** `LoteCultivo`. El escenario por lote no viene en este contrato (está en el resumen del lote). */
+export interface CropLot {
+  id: string; name: string;
+  mtd: number | null;                 // MTD más reciente del lote (decimal del servidor, sin redondear)
+  trapRange: string | null;
   lastVisit: string | null; lastApplication: string | null;
+  expectedHarvest: string | null; expectedVolume: number | null;   // el contrato no trae la unidad del volumen
+  concept: ExportConcept | null;
+}
+/** `CultivoProductor`. `ultimo_mtd` no se usa: el MTD se presenta por lote (decisión del Owner). */
+export interface ProducerCrop {
+  crop: string | null; surveillanceActive: boolean;
+  trapsReviewed: number;              // `lotes_revisados`: trampas revisadas en la última visita de cada lote, sumadas
+  lastVisit: string | null; lastApplication: string | null;
+  lots: CropLot[];
+}
+/** Bloque `productor` de GET /yo/inicio. Su `ultimo_mtd` no se muestra (no hay MTD general entre lotes). */
+export interface ProducerHomeSummary { lots: number; pendingPlannings: number; lastVisit: string | null; dataAsOf: string }
+
+export interface LotMtdPoint {
+  periodId: string; start: string; end: string; mtd: number | null; flies: number; traps: number; exposureDays: number;
+  threshold: number | null; contrast: ThresholdContrast; scenario: string | null;
+}
+/** `ResumenLote`: estado fitosanitario del lote tal como lo calcula el servidor. */
+export interface LotStatus {
+  lotId: string; lotName: string;
+  mtd: number | null; scenario: string | null; threshold: number | null; contrast: ThresholdContrast | null;
+  concept: ExportConcept | null; conceptEffectiveDate: string | null;
+  period: { start: string; end: string; state: string } | null;
+  stage: { derived: string | null; declared: string | null; declaredAt: string | null; discrepancy: boolean };
+  findings: number; inspections: number; inspectionsThisMonth: number; applications: number; readings: number; specimens: number;
+  trapsActive: number; trapsWithCaptures: number;
+  lastVisit: string | null; lastApplication: string | null; lastHarvest: string | null; expectedHarvest: string | null;
+  estimatedYield: number | null; actualYield: number | null; pendingReview: string | null;
+  series: LotMtdPoint[];
 }
 
 /* ---------------------------------------------------------- planificaciones del productor (PW07) */
@@ -199,16 +237,6 @@ export interface ProducerPlanning extends Planning {
 }
 export type PlanningInbox = 'recibidas' | 'creadas' | 'todas';
 export interface PlanningFilters { inbox?: PlanningInbox; status?: PlanningStatus }
-export interface TimelineItem { at: string; title: string; subtitle: string; badge: 'Inspección oficial' | 'Autoreporte' }
-
-export interface LotStatusSummary {
-  lot: Lot; situation: string; situationNote: string; mtd: number; mtdNote: string; concept: string; conceptNote: string;
-  stage: string; stageNote: string; lastApplication: string; lastApplicationNote: string; harvest: string; harvestNote: string;
-  findings: string; findingsNote: string; timeline: TimelineItem[];
-}
-
-export interface ProducerCropLot { lot: Lot; mtd: number | null; trapRange: string; lastVisit: string; lastApplication: string; expectedHarvest: string }
-
 export type UserRole = 'Agrónomo' | 'Productor' | 'Técnico' | 'Administrador';
 /** Fila de `v_usuario_admin` (BD v9) traducida a la pantalla. */
 export interface AppUser {

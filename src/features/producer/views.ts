@@ -3,7 +3,8 @@
  * servidor, claves de consulta, permisos de respuesta y validación del rechazo. Pruebas en `views.test.ts`.
  */
 import type { QueryClient } from '@tanstack/react-query';
-import type { ActivityFilters, ActivityEntryKind, PlanningStatus, ProducerPlanning } from '@/data/models/types';
+import type { ActivityFilters, ActivityEntryKind, ExportConcept, LotStatus, PlanningStatus, ProducerPlanning, ThresholdContrast } from '@/data/models/types';
+import { ApiError } from '@/data/http/client';
 import { isoConZona } from '@/core/utils/registro';
 
 /* ------------------------------------------------------------------ PW05 historial */
@@ -61,3 +62,37 @@ export function validateRejection(reason: string): string | null {
 export function invalidateAfterResponse(qc: QueryClient, id: string) {
   return Promise.all([['producerPlannings'], planningKeys.detail(id), ['plannings'], ['planning', id]].map(k => qc.invalidateQueries({ queryKey: [...k] })));
 }
+
+/* ------------------------------------------------------------------ PW01/PW02/PW02b cultivo y estado del lote */
+export const cropKeys = {
+  crop: ['cropLots'] as const,                       // misma clave que invalidan los autorreportes
+  home: ['producerHome'] as const,
+  lotStatus: (id: string) => ['lotStatus', id] as const,
+  lotHistory: (id: string) => ['lotHistory', id] as const,
+};
+
+/** Etiquetas de los valores oficiales. `no_emitido` y la ausencia de concepto se distinguen; ninguno es apto/no apto. */
+export const CONCEPT_LABEL: Record<ExportConcept, string> = { apto: 'Apto', no_apto: 'No apto', no_emitido: 'No emitido' };
+export const conceptLabel = (c: ExportConcept | null) => (c ? CONCEPT_LABEL[c] : 'Sin concepto');
+export const conceptTone = (c: ExportConcept | null): 'ok' | 'danger' | 'neutral' => (c === 'apto' ? 'ok' : c === 'no_apto' ? 'danger' : 'neutral');
+export const CONTRAST_LABEL: Record<ThresholdContrast, string> = {
+  por_debajo_umbral: 'Por debajo del umbral', igual_o_superior_umbral: 'Igual o superior al umbral', sin_umbral: 'Sin umbral definido',
+};
+
+/**
+ * MTD tal como lo entrega el servidor, con coma decimal y SIN redondear: redondear a 2 decimales
+ * podría mostrar 0,196 como «0,20», justo el umbral de exportación.
+ */
+export const fMtdExacto = (n: number | null | undefined) => (n == null ? null : String(n).replace('.', ','));
+
+/** Etapa: la derivada por el sistema manda; la declarada se informa si difiere. */
+export function stageText(s: LotStatus['stage']): { value: string; note?: string } {
+  const value = s.derived ?? s.declared ?? 'Sin determinar';
+  if (s.discrepancy && s.declared) return { value, note: `Declarada: ${s.declared} (no coincide con la calculada)` };
+  if (s.derived) return { value, note: 'Calculada por el sistema con la fecha de siembra' };
+  return { value };
+}
+
+/** El servidor aún no implementa el recurso (p. ej. /productor/cultivo en `develop`). Los reintentos los decide
+ * el QueryClient global (main.tsx): no reintenta 4xx ni 501. */
+export const isNotImplemented = (e: unknown) => e instanceof ApiError && e.status === 501;

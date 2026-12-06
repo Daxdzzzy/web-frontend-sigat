@@ -125,7 +125,7 @@ describe('actualización de listados después de guardar', () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries');
     await invalidateAfterSelfReport(qc, 'applications');
-    expect(spy.mock.calls.map(c => c[0]?.queryKey)).toEqual([['applications'], ['cropLots'], ['lotStatus'], ['pHistory']]);
+    expect(spy.mock.calls.map(c => c[0]?.queryKey)).toEqual([['applications'], ['cropLots'], ['producerHome'], ['lotStatus'], ['lotHistory'], ['pHistory']]);
   });
   it('la clave del listado es un prefijo de las consultas filtradas por lote', async () => {
     const qc = new QueryClient();

@@ -1,6 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { canRespond, historyFilters, historyKey, inicioDeDiaHace, invalidateAfterResponse, planningKeys, validateRejection } from './views';
+import { canRespond, conceptLabel, conceptTone, fMtdExacto, historyFilters, historyKey, inicioDeDiaHace, invalidateAfterResponse, isNotImplemented, planningKeys, stageText, validateRejection } from './views';
+import { ApiError } from '@/data/http/client';
+
+describe('PW01/PW02/PW02b: presentación sin cálculos propios', () => {
+  it('concepto: no_emitido y ausente se distinguen y ninguno parece apto/no apto', () => {
+    expect(conceptLabel('apto')).toBe('Apto'); expect(conceptLabel('no_apto')).toBe('No apto');
+    expect(conceptLabel('no_emitido')).toBe('No emitido'); expect(conceptLabel(null)).toBe('Sin concepto');
+    expect(conceptTone('no_emitido')).toBe('neutral'); expect(conceptTone(null)).toBe('neutral');
+  });
+  it('MTD sin redondear: 0,196 no se muestra como 0,20 (el umbral)', () => {
+    expect(fMtdExacto(0.196)).toBe('0,196'); expect(fMtdExacto(0)).toBe('0'); expect(fMtdExacto(null)).toBeNull();
+  });
+  it('etapa: la derivada manda y la declarada se informa si difiere', () => {
+    expect(stageText({ derived: 'Floración', declared: null, declaredAt: null, discrepancy: false }).value).toBe('Floración');
+    expect(stageText({ derived: 'Floración', declared: 'Cuajado', declaredAt: null, discrepancy: true }).note).toMatch(/Cuajado/);
+    expect(stageText({ derived: null, declared: null, declaredAt: null, discrepancy: false })).toEqual({ value: 'Sin determinar' });
+  });
+  it('reconoce el 501 de un recurso aún no implementado', () => {
+    expect(isNotImplemented(new ApiError('x', 501))).toBe(true); expect(isNotImplemented(new ApiError('x', 404))).toBe(false); expect(isNotImplemented(new Error('x'))).toBe(false);
+  });
+});
 
 describe('PW05: filtros del historial para el servidor', () => {
   const ahora = new Date(2026, 11, 5, 15, 30);

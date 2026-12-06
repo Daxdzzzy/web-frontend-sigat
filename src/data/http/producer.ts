@@ -11,8 +11,8 @@
  *   salen, pero el adaptador las descarta también por si el servidor cambia ese criterio.
  */
 import type {
-  ActivityEntry, ActivityFilters, ActivityEntryKind, Application, CropSummary, Harvest, HarvestVersionInput, LotOption, MeasureUnit, NewApplicationInput, NewHarvestInput,
-  OwnProfile, ProductOption, RecordLineage, ProducerCropLot, LotStatusSummary, TimelineItem,
+  ActivityEntry, ActivityFilters, ActivityEntryKind, Application, CropLot, Harvest, HarvestVersionInput, LotOption, LotStatus, MeasureUnit, LotMtdPoint, NewApplicationInput, NewHarvestInput,
+  OwnProfile, ProducerCrop, ProducerHomeSummary, ProductOption, RecordLineage,
 } from '../models/types';
 import type { ProducerRepository } from '../repositories/contracts';
 import { http, ApiError } from './client';
@@ -151,11 +151,50 @@ export interface ApiPerfilPropio {
   usua_id: number; nombre: string; usuario: string; correo: string | null; telefono: string | null;
   rol: string; rol_descripcion: string; foto_arch_id: string | null; foto_url?: string | null; actualizado_en: string | null;
 }
-/** `CultivoProductor` (solo la parte general; los lotes se traducen en la etapa de PW01/PW02). */
+type ApiConcepto = 'apto' | 'no_apto' | 'no_emitido';
+type ApiContraste = 'por_debajo_umbral' | 'igual_o_superior_umbral' | 'sin_umbral';
+/** `LoteCultivo`. */
+export interface ApiLoteCultivo {
+  lote_id: number; lote_descripcion: string; mtd: ApiDecimal | null; rango_trampas: string | null;
+  ultima_visita: string | null; ultima_aplicacion: string | null; cosecha_esperada: string | null;
+  volumen_esperado: ApiDecimal | null; concepto: ApiConcepto | null;
+}
+/** `CultivoProductor`. */
 export interface ApiCultivoProductor {
   cultivo: string | null; vigilancia_activa: boolean; lotes_revisados: number;
-  ultima_visita: string | null; ultima_aplicacion: string | null; ultimo_mtd: string | null; lotes: unknown[];
+  ultima_visita: string | null; ultima_aplicacion: string | null; ultimo_mtd: ApiDecimal | null; lotes: ApiLoteCultivo[];
 }
+/** Bloque `productor` de `InicioResumen`. */
+export interface ApiInicioResumen {
+  datos_al: string; rol: string;
+  productor?: { lotes: number; planificaciones_por_responder: number; ultima_visita: string | null; ultimo_mtd: number | null } | null;
+}
+export interface ApiPuntoMtd {
+  peri_id: number; peri_inicio: string; peri_fin: string; mtd: ApiDecimal | null; moscas: number; trampas: number;
+  dias_exposicion: ApiDecimal; umbral: ApiDecimal | null; contraste: ApiContraste; escenario: string | null;
+}
+/** `ResumenLote` (campos que usa la pantalla; `mtd_por_especie` y `mtd_es_estimacion` no se muestran). */
+export interface ApiResumenLote {
+  lote_id: number; lote_descripcion: string; mtd: ApiDecimal | null;
+  periodo_actual: { peri_inicio: string; peri_fin: string; peri_estado: string } | null;
+  escenario: string | null; umbral: ApiDecimal | null; contraste: ApiContraste | null;
+  concepto: ApiConcepto | null; concepto_fecha_efecto: string | null;
+  inspecciones: number; inspecciones_mes: number; aplicaciones: number; ultima_aplicacion: string | null;
+  lecturas: number; especimenes: number; trampas_vigentes: number; trampas_con_capturas: number; ultima_visita: string | null;
+  etapa: { derivada?: string | null; declarada: string | null; declarada_el: string | null; discrepancia: boolean };
+  ultima_cosecha: string | null; cosecha_esperada: string | null;
+  rendimiento_estimado: ApiDecimal | null; rendimiento_real: ApiDecimal | null;
+  hallazgos: number; revision_pendiente: string | null; serie: ApiPuntoMtd[];
+}
+
+const CONCEPTOS: readonly ApiConcepto[] = ['apto', 'no_apto', 'no_emitido'];
+const CONTRASTES: readonly ApiContraste[] = ['por_debajo_umbral', 'igual_o_superior_umbral', 'sin_umbral'];
+/** Valor oficial o null; un valor desconocido es un error (nunca se convierte en apto/no apto). */
+const oficial = <T extends string>(validos: readonly T[], v: T | null | undefined, campo: string): T | null => {
+  if (v == null) return null;
+  if (!validos.includes(v)) throw invalida(campo, v);
+  return v;
+};
 
 /** `rol_autor` llega como código de rol (`RolCodigo`); en pantalla se muestra su nombre. */
 export const ROL_AUTOR: Record<string, string> = { PRODUCTOR: 'Productor', TECNICO: 'Técnico', AGRONOMO_SUPERVISOR: 'Agrónomo', ADMINISTRADOR: 'Administrador' };
@@ -184,9 +223,51 @@ export const toOwnProfile = (p: ApiPerfilPropio): OwnProfile => ({
   role: p.rol, roleLabel: p.rol_descripcion, photoUrl: p.foto_url ?? null, updatedAt: p.actualizado_en,
 });
 
-export const toCropSummary = (c: ApiCultivoProductor): CropSummary => ({
-  crop: c.cultivo, surveillanceActive: c.vigilancia_activa, lotCount: c.lotes.length, trapsReviewed: c.lotes_revisados,
-  lastVisit: c.ultima_visita, lastApplication: c.ultima_aplicacion,
+export const toCropLot = (l: ApiLoteCultivo): CropLot => ({
+  id: String(l.lote_id), name: l.lote_descripcion,
+  mtd: aNumeroONull(l.mtd, 'mtd'), trapRange: l.rango_trampas,
+  lastVisit: l.ultima_visita, lastApplication: l.ultima_aplicacion,
+  expectedHarvest: l.cosecha_esperada, expectedVolume: aNumeroONull(l.volumen_esperado, 'volumen_esperado'),
+  concept: oficial(CONCEPTOS, l.concepto, 'concepto'),
+});
+
+/** `CultivoProductor` → `ProducerCrop`. Exige `lotes` como arreglo: otra forma es un contrato roto. */
+export function toProducerCrop(c: ApiCultivoProductor): ProducerCrop {
+  if (!c || !Array.isArray(c.lotes)) throw new ApiError('El servidor devolvió una respuesta inesperada para el cultivo.', 500, c);
+  return {
+    crop: c.cultivo, surveillanceActive: c.vigilancia_activa, trapsReviewed: c.lotes_revisados,
+    lastVisit: c.ultima_visita, lastApplication: c.ultima_aplicacion,
+    lots: c.lotes.map(toCropLot),
+  };
+}
+
+export function toProducerHome(r: ApiInicioResumen): ProducerHomeSummary {
+  const p = r.productor;
+  if (!p) throw new ApiError('El resumen de inicio no trae los datos del productor.', 500, r);
+  return { lots: p.lotes, pendingPlannings: p.planificaciones_por_responder, lastVisit: p.ultima_visita, dataAsOf: r.datos_al };
+}
+
+export const toMtdPoint = (p: ApiPuntoMtd): LotMtdPoint => ({
+  periodId: String(p.peri_id), start: p.peri_inicio, end: p.peri_fin, mtd: aNumeroONull(p.mtd, 'serie.mtd'),
+  flies: p.moscas, traps: p.trampas, exposureDays: aNumero(p.dias_exposicion, 'serie.dias_exposicion'),
+  threshold: aNumeroONull(p.umbral, 'serie.umbral'), contrast: oficial(CONTRASTES, p.contraste, 'serie.contraste') ?? 'sin_umbral',
+  scenario: p.escenario,
+});
+
+/** `ResumenLote` → `LotStatus`. Escenario, contraste y concepto se copian del servidor: aquí no se calculan. */
+export const toLotStatus = (r: ApiResumenLote): LotStatus => ({
+  lotId: String(r.lote_id), lotName: r.lote_descripcion,
+  mtd: aNumeroONull(r.mtd, 'mtd'), scenario: r.escenario, threshold: aNumeroONull(r.umbral, 'umbral'),
+  contrast: oficial(CONTRASTES, r.contraste, 'contraste'),
+  concept: oficial(CONCEPTOS, r.concepto, 'concepto'), conceptEffectiveDate: r.concepto_fecha_efecto,
+  period: r.periodo_actual ? { start: r.periodo_actual.peri_inicio, end: r.periodo_actual.peri_fin, state: r.periodo_actual.peri_estado } : null,
+  stage: { derived: r.etapa?.derivada ?? null, declared: r.etapa?.declarada ?? null, declaredAt: r.etapa?.declarada_el ?? null, discrepancy: !!r.etapa?.discrepancia },
+  findings: r.hallazgos, inspections: r.inspecciones, inspectionsThisMonth: r.inspecciones_mes, applications: r.aplicaciones,
+  readings: r.lecturas, specimens: r.especimenes, trapsActive: r.trampas_vigentes, trapsWithCaptures: r.trampas_con_capturas,
+  lastVisit: r.ultima_visita, lastApplication: r.ultima_aplicacion, lastHarvest: r.ultima_cosecha, expectedHarvest: r.cosecha_esperada,
+  estimatedYield: aNumeroONull(r.rendimiento_estimado, 'rendimiento_estimado'), actualYield: aNumeroONull(r.rendimiento_real, 'rendimiento_real'),
+  pendingReview: r.revision_pendiente,
+  series: (r.serie ?? []).map(toMtdPoint),
 });
 
 /** Más reciente primero; a igual instante, por identificador (orden estable). */
@@ -263,16 +344,17 @@ export function toNuevaVersionCosecha(v: HarvestVersionInput): ApiNuevaVersion {
 
 /* ------------------------------------------------------------------ repositorio HTTP */
 export const httpProducer: ProducerRepository = {
-  // PENDIENTES (siguiente etapa: PW01/PW02/PW02b): aún sin traducción del contrato.
-  cropLots: () => http.get<ProducerCropLot[]>(API.producer.lots),
-  lotStatus: lotId => http.get<LotStatusSummary>(API.producer.lotStatus(lotId)),
-  timeline: () => http.get<TimelineItem[]>(API.producer.history),
+  // PW01/PW02: GET /productor/cultivo (501 en `develop` hasta publicar el backend del Sprint 5) y /yo/inicio.
+  crop: async () => toProducerCrop(await http.get<ApiCultivoProductor>(API.producer.lots)),
+  home: async () => toProducerHome(await http.get<ApiInicioResumen>(API.auth.home)),
+  // PW02b: un lote ajeno o inexistente responde 404 (no se revela si existe).
+  lotStatus: async lotId => toLotStatus(await http.get<ApiResumenLote>(API.producer.lotStatus(String(aEntero(lotId, 'lote'))))),
+  lotHistory: async lotId => (await todas<ApiEntradaActividad>(API.lotHistory(String(aEntero(lotId, 'lote'))))).map(toActivity),
 
   // PW05: el servidor filtra (lote, tipo, linaje, rango) y solo devuelve lo visible para el usuario.
   history: async f => (await todas<ApiEntradaActividad>(API.producer.history, toActividadQuery(f))).map(toActivity),
   // PW06
   profile: async () => toOwnProfile(await http.get<ApiPerfilPropio>(API.profile)),
-  cropSummary: async () => toCropSummary(await http.get<ApiCultivoProductor>(API.producer.lots)),
   // PW07: bandeja «recibidas» (el productor es el destinatario) y estado en el servidor.
   async plannings(f = {}) {
     const filas = await todas<ApiPlanificacion>(API.plannings, { bandeja: f.inbox ?? 'recibidas', estado: f.status ? PANTALLA_A_ESTADO[f.status] : undefined });

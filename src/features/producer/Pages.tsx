@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Section, DescriptionList, StackedFacts, FormLayout, ProfileHeader, PageActions } from '@/core/ui/patterns';
@@ -8,10 +8,10 @@ import { usePageMeta } from '@/app/pageMeta';
 import { useAuth } from '@/app/auth';
 import { services } from '@/data/services';
 import { useFarm } from '@/data/hooks';
-import { fDate, fLong, fMtd, fNumericTime, todayIso } from '@/core/utils/format';
+import { fDate, fLong, fNumericTime, todayIso } from '@/core/utils/format';
 import { Q } from '@/features/shared/Query';
-import type { Harvest, Lot, PlanningStatus } from '@/data/models/types';
-import { KIND_LABEL, KIND_TABS, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
+import type { ExportConcept, Harvest, PlanningStatus } from '@/data/models/types';
+import { CONTRAST_LABEL, KIND_LABEL, KIND_TABS, conceptLabel, conceptTone, cropKeys, fMtdExacto, isNotImplemented, stageText, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
 import { ApiError } from '@/data/http/client';
 import { isoConZona, observacionDeFecha, operacionPara, type OperacionAlta } from '@/core/utils/registro';
 import {
@@ -23,56 +23,64 @@ import {
 /** Nombre del predio del productor en sesión (lo entrega el backend). */
 const useFarmName = () => { const f = useFarm(); return f.data?.name ?? ''; };
 const withFarm = (name: string, rest: string) => (name ? `${name} · ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1));
-const useCrop = () => useQuery({ queryKey: ['cropLots'], queryFn: () => services.producer.cropLots() });
+const useCrop = () => useQuery({ queryKey: cropKeys.crop, queryFn: () => services.producer.crop() });
 const useApps = (lotId?: string) => useQuery({ queryKey: producerKeys.applications(lotId), queryFn: () => services.producer.applications(lotId) });
 const useHarvests = () => useQuery({ queryKey: producerKeys.harvests(), queryFn: () => services.producer.harvests() });
 /** Lotes, unidades y productos de los formularios del productor (adaptadores propios, sin tocar `useLots`). */
 const useLotOptions = () => useQuery({ queryKey: producerKeys.lotOptions, queryFn: () => services.producer.lotOptions() });
 const useUnits = () => useQuery({ queryKey: producerKeys.units, queryFn: () => services.producer.units(), staleTime: 10 * 60_000 });
 const useProducts = () => useQuery({ queryKey: producerKeys.products, queryFn: () => services.producer.products(), staleTime: 10 * 60_000 });
-const scTone = (s: Lot['scenario']): Tone => (s === 'Supresión' ? 'warn' : s === 'Erradicación' ? 'ok' : 'neutral');
-const ScenarioBadge = ({ s }: { s: Lot['scenario'] }) => <Badge tone={scTone(s)}>{s}</Badge>;
 const None = ({ children = 'Sin registro' }: { children?: string }) => <span className="text-ink-3">{children}</span>;
 
-/* ------------------------------------------------------------------ Inicio */
+/* ------------------------------------------------------------------ Inicio (PW01) */
+const ConceptBadge = ({ c }: { c: ExportConcept | null }) => <Badge tone={conceptTone(c)}>{conceptLabel(c)}</Badge>;
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+/** /productor/cultivo responde 501 en `develop`: se informa sin tratarlo como un fallo de la pantalla. */
+const CultivoNoDisponible = () => <Notice tone="info" title="El resumen de tu cultivo aún no está disponible">El servidor todavía no ofrece esta información. Tus aplicaciones, cosechas, historial y planeaciones sí están disponibles.</Notice>;
+
 export function ProducerHome() {
   const farmName = useFarmName();
   usePageMeta('Inicio', withFarm(farmName, 'resumen de mi cultivo')); const { user } = useAuth(); const nav = useNavigate();
+  const home = useQuery({ queryKey: cropKeys.home, queryFn: () => services.producer.home() });
   const crop = useCrop(); const pl = useProducerPlannings('Pendiente'); const apps = useApps(); const hv = useHarvests();
-  const lastVisited = (crop.data ?? []).map(c => c.lot).filter(l => l.lastVisit).sort((a, b) => b.lastVisit!.localeCompare(a.lastVisit!))[0];
   const pend = (pl.data ?? []).filter(p => canRespond(p, user?.id));
-  const lastApp = apps.data?.[0]; const nextH = (hv.data ?? []).filter(h => h.expectedDate && !h.actualDate).sort((a, b) => a.expectedDate!.localeCompare(b.expectedDate!))[0];
+  const lastApp = apps.data?.[0]; const nextH = (hv.data ?? []).filter(h => !h.actualDate).sort((a, b) => a.expectedDate.localeCompare(b.expectedDate))[0];
+  const nLotes = home.data?.lots ?? crop.data?.lots.length;
+  const tarjeta = (titulo: string, q: { isLoading: boolean; isError: boolean }, valor: ReactNode, nota: ReactNode) => (
+    <Card><div className="text-[11px] text-ink-2">{titulo}</div>
+      <div className="my-1 text-[20px] font-bold">{q.isLoading ? '…' : q.isError ? <span className="text-[14px] text-ink-3">No disponible</span> : valor}</div>
+      <div className="text-[11px] text-brand">{q.isLoading || q.isError ? '' : nota}</div></Card>
+  );
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] font-medium">Hola, {user?.name.split(' ')[0]}. Este es el estado de tus {crop.data?.length ?? 0} lotes{farmName ? ` en ${farmName}` : ''}.</p>
+        <p className="text-[14px] font-medium">Hola, {user?.name.split(' ')[0]}.{nLotes != null && ` Este es el estado de tus ${plural(nLotes, 'lote', 'lotes')}${farmName ? ` en ${farmName}` : ''}.`}</p>
         <div className="flex gap-2"><Button variant="secondary" onClick={() => nav('/productor/cosecha/registrar')}>Registrar cosecha</Button><Button onClick={() => nav('/productor/aplicaciones/nueva')}>Registrar aplicación</Button></div>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        <Card><div className="text-[11px] text-ink-2">Última visita del técnico</div><div className="my-1 text-[20px] font-bold">{lastVisited ? fDate(lastVisited.lastVisit) : 'Sin visitas'}</div><div className="text-[11px] text-brand">{lastVisited ? `Se revisaron ${lastVisited.trapsRead} de ${lastVisited.trapsTotal} trampas del ${lastVisited.name}` : 'Aún no hay visitas registradas'}</div></Card>
-        <Card><div className="text-[11px] text-ink-2">Última aplicación registrada</div><div className="my-1 text-[20px] font-bold">{lastApp ? (diasDesde(lastApp.at) === 0 ? 'Hoy' : `Hace ${diasDesde(lastApp.at)} día${diasDesde(lastApp.at) === 1 ? '' : 's'}`) : 'Sin registro'}</div><div className="text-[11px] text-brand">{lastApp ? `${fDate(lastApp.at)} · ${lastApp.lotLabel}` : 'Aún sin registrar'}</div></Card>
-        <Card><div className="text-[11px] text-ink-2">Próxima cosecha esperada</div><div className="my-1 text-[20px] font-bold">{nextH ? fDate(nextH.expectedDate) : 'Sin registro'}</div><div className="text-[11px] text-brand">{nextH ? `${fDec(nextH.expectedVolume)} ${nextH.unit} · ${nextH.lotLabel}` : 'Aún sin registrar'}</div></Card>
+        {tarjeta('Última visita del técnico', home, home.data?.lastVisit ? fDate(home.data.lastVisit) : 'Sin visitas',
+          crop.data ? `${plural(crop.data.trapsReviewed, 'trampa revisada', 'trampas revisadas')} en la última visita de cada lote` : 'Aún no hay visitas registradas')}
+        {tarjeta('Última aplicación registrada', apps, lastApp ? (diasDesde(lastApp.at) === 0 ? 'Hoy' : `Hace ${plural(diasDesde(lastApp.at), 'día', 'días')}`) : 'Sin registro',
+          lastApp ? `${fDate(lastApp.at)} · ${lastApp.lotLabel}` : 'Aún sin registrar')}
+        {tarjeta('Próxima cosecha esperada', hv, nextH ? fDate(nextH.expectedDate) : 'Sin registro', nextH ? `${fDec(nextH.expectedVolume)} ${nextH.unit} · ${nextH.lotLabel}` : 'Aún sin registrar')}
       </div>
       <Section title="Mis lotes" subtitle="Resultado de la última inspección oficial">
-        <Q q={crop}>{cs => (
-          <>
-            <DataTable rows={cs} rowKey={c => c.lot.id} noun="lotes" columns={[
-              { header: 'Lote', cell: c => <b>{c.lot.name}</b> },
-              { header: 'Trampas revisadas', cell: c => `${c.lot.trapsRead} de ${c.lot.trapsTotal}` },
-              { header: 'Moscas por trampa al día', cell: c => c.mtd == null ? <None>Sin lecturas</None> : <b>{fMtd(c.mtd)}</b> },
-              { header: 'Situación fitosanitaria', cell: c => <ScenarioBadge s={c.lot.scenario} /> },
-              { header: 'Última aplicación', cell: c => c.lastApplication === 'Sin registro' ? <None /> : c.lastApplication },
-              { header: '', cell: c => <Link to={`/productor/estado/${c.lot.id}`} className="text-[12px] font-semibold text-brand">Ver lote ›</Link> },
-            ]} />
-            <p className="mt-2 text-[10px] text-ink-3">Supresión = hay presencia baja de mosca y se aplican medidas para reducirla. Erradicación = presencia muy baja, cercana a cero.</p>
-          </>
-        )}</Q>
+        {isNotImplemented(crop.error) ? <CultivoNoDisponible /> : <Q q={crop}>{c => (
+          <DataTable rows={c.lots} rowKey={l => l.id} noun="lotes" empty="Aún no tienes lotes registrados." columns={[
+            { header: 'Lote', cell: l => <b>{l.name}</b> },
+            { header: 'Moscas por trampa al día', cell: l => l.mtd == null ? <None>Sin lecturas</None> : <b>{fMtdExacto(l.mtd)}</b> },
+            { header: 'Concepto para exportar', cell: l => <ConceptBadge c={l.concept} /> },
+            { header: 'Última visita', cell: l => l.lastVisit ? fDate(l.lastVisit) : <None>Sin visitas</None> },
+            { header: 'Última aplicación', cell: l => l.lastApplication ? fDate(l.lastApplication) : <None /> },
+            { header: '', cell: l => <Link to={`/productor/estado/${l.id}`} className="text-[12px] font-semibold text-brand">Ver lote ›</Link> },
+          ]} footnote="El concepto lo emite el sistema comparando el MTD de cada lote con el umbral oficial del programa de inspección." />
+        )}</Q>}
       </Section>
-      <Notice tone="info" title="Lo que registras tú (aplicaciones y cosecha) queda en tu historial como autoreporte y no cambia el resultado de la inspección oficial.">El concepto para exportar todavía no se emite: falta <button className="font-semibold underline" onClick={() => nav('/productor/estado')}>definir el umbral oficial</button>.</Notice>
+      <Notice tone="info">Lo que registras tú (aplicaciones y cosecha) queda en tu historial como autoreporte y no cambia el resultado de la inspección oficial.</Notice>
       <Card>
         <div className="flex items-center justify-between gap-3">
           <div><div className="flex items-center gap-2 text-[14px] font-semibold">Planeaciones {pend.length > 0 && <Badge tone="warn">Nueva</Badge>}</div>
-            <p className="text-[11px] text-ink-2">{pend.length ? `${pend.length} pendiente${pend.length > 1 ? 's' : ''} de responder · ${pend[0].activity} · ${fLong(pend[0].date).toLowerCase()} · enviada por ${pend[0].createdByName} (agrónomo)` : 'No tienes planeaciones pendientes de responder.'}</p></div>
+            <p className="text-[11px] text-ink-2">{pl.isError ? 'No se pudieron cargar tus planeaciones.' : pend.length ? `${plural(pend.length, 'pendiente', 'pendientes')} de responder · ${pend[0].activity} · ${fLong(pend[0].date).toLowerCase()} · enviada por ${pend[0].createdByName}` : 'No tienes planeaciones pendientes de responder.'}</p></div>
           <Link to="/productor/planeaciones" className="whitespace-nowrap text-[12px] font-semibold text-brand">Ver planeaciones ›</Link>
         </div>
       </Card>
@@ -80,49 +88,98 @@ export function ProducerHome() {
   );
 }
 
-/* ------------------------------------------------------------------ Mi cultivo */
+/* ------------------------------------------------------------------ Mi cultivo (PW02) */
 export function MyCrop() {
   const farmName = useFarmName(); const q = useCrop();
-  usePageMeta('Mi cultivo', withFarm(farmName, `durazno · ${q.data?.length ?? 0} lote${q.data?.length === 1 ? '' : 's'}`));
+  const n = q.data?.lots.length;
+  usePageMeta('Mi cultivo', withFarm(farmName, [q.data?.crop?.toLowerCase(), n != null ? plural(n, 'lote', 'lotes') : null].filter(Boolean).join(' · ') || 'mis lotes'));
+  const fila = (k: string, v: ReactNode, vacio: string) => (
+    <div key={k} className="flex justify-between gap-3 py-2"><dt className="text-ink-2">{k}</dt><dd className={v == null || v === '' ? 'text-ink-3' : 'font-semibold'}>{v == null || v === '' ? vacio : v}</dd></div>
+  );
   return (
     <div className="space-y-4">
-      <p className="text-[13px] font-medium">Tus lotes y lo último que se registró en cada uno.</p>
-      <Q q={q}>{cs => (
-        <div className="grid gap-4 md:grid-cols-2">{cs.map(c => (
-          <Card key={c.lot.id}>
-            <div className="flex items-start justify-between"><div><h3 className="text-[16px] font-semibold">{c.lot.name}</h3><div className="mt-1.5"><ScenarioBadge s={c.lot.scenario} /></div></div>
-              <Link to={`/productor/estado/${c.lot.id}`} className="text-[12px] font-semibold text-brand">Ver estado del lote ›</Link></div>
-            <dl className="mt-3 divide-y divide-line/70 text-[12px]">{([['Trampas del lote', c.trapRange, true], ['Última visita del técnico', c.lastVisit, !c.lastVisit.startsWith('Sin')], ['Última aplicación', c.lastApplication, c.lastApplication !== 'Sin registro'], ['Cosecha esperada', c.expectedHarvest, c.expectedHarvest !== 'Sin registro']] as const).map(([k, v, has]) => (
-              <div key={k} className="flex justify-between gap-3 py-2"><dt className="text-ink-2">{k}</dt><dd className={has ? 'font-semibold' : 'text-ink-3'}>{v}</dd></div>))}</dl>
-          </Card>))}</div>
-      )}</Q>
+      {isNotImplemented(q.error) ? <CultivoNoDisponible /> : <Q q={q}>{c => (
+        <>
+          <Card><dl className="grid gap-3 text-[12px] md:grid-cols-3">
+            <div><dt className="text-ink-2">Cultivo</dt><dd className="text-[15px] font-semibold">{c.crop ?? 'Sin especificar'}</dd></div>
+            <div><dt className="text-ink-2">Vigilancia</dt><dd className="text-[15px] font-semibold">{c.surveillanceActive ? 'Activa' : 'Sin vigilancia activa'}</dd>
+              <dd className="text-[10px] text-ink-3">Según el servidor: activa cuando algún lote tiene un periodo de trampeo abierto.</dd></div>
+            <div><dt className="text-ink-2">Trampas revisadas</dt><dd className="text-[15px] font-semibold">{c.trapsReviewed}</dd><dd className="text-[10px] text-ink-3">En la última visita de cada lote, sumadas.</dd></div>
+          </dl></Card>
+          {!c.lots.length ? <Notice tone="info">Aún no tienes lotes registrados.</Notice> : (
+            <div className="grid gap-4 md:grid-cols-2">{c.lots.map(l => (
+              <Card key={l.id}>
+                <div className="flex items-start justify-between"><div><h3 className="text-[16px] font-semibold">{l.name}</h3><div className="mt-1.5"><ConceptBadge c={l.concept} /></div></div>
+                  <Link to={`/productor/estado/${l.id}`} className="text-[12px] font-semibold text-brand">Ver estado del lote ›</Link></div>
+                <dl className="mt-3 divide-y divide-line/70 text-[12px]">
+                  {fila('MTD más reciente', fMtdExacto(l.mtd), 'Sin lecturas')}
+                  {fila('Trampas del lote', l.trapRange, 'Sin trampas registradas')}
+                  {fila('Última visita del técnico', l.lastVisit ? fDate(l.lastVisit) : null, 'Sin visitas')}
+                  {fila('Última aplicación', l.lastApplication ? fDate(l.lastApplication) : null, 'Sin registro')}
+                  {fila('Cosecha esperada', l.expectedHarvest ? fDate(l.expectedHarvest) : null, 'Sin registro')}
+                </dl>
+              </Card>))}</div>
+          )}
+        </>
+      )}</Q>}
       <p className="text-[10px] text-ink-3">Solo el técnico registra las visitas y las lecturas de trampas; tú registras tus aplicaciones y tu cosecha.</p>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ Estado del lote */
+/* ------------------------------------------------------------------ Estado fitosanitario del lote (PW02b) */
 export function LotState() {
-  const { id } = useParams(); const crop = useCrop(); const lotId = id ?? crop.data?.[0]?.lot.id ?? ''; const nav = useNavigate(); const farmName = useFarmName();
-  const q = useQuery({ queryKey: ['lotStatus', lotId], queryFn: () => services.producer.lotStatus(lotId), enabled: !!lotId });
-  usePageMeta('Estado del lote', [q.data?.lot.name, farmName].filter(Boolean).join(' · '));
-  if (!lotId) return crop.error ? <ErrorBox error={crop.error} /> : crop.isLoading ? <Loading /> : <Notice tone="info">Aún no tienes lotes registrados.</Notice>;
+  const { id } = useParams(); const crop = useCrop(); const lotId = id ?? crop.data?.lots[0]?.id ?? ''; const nav = useNavigate(); const farmName = useFarmName();
+  const q = useQuery({ queryKey: cropKeys.lotStatus(lotId), queryFn: () => services.producer.lotStatus(lotId), enabled: !!lotId });
+  const hist = useQuery({ queryKey: cropKeys.lotHistory(lotId), queryFn: () => services.producer.lotHistory(lotId), enabled: !!lotId && q.isSuccess });
+  usePageMeta('Estado del lote', [q.data?.lotName, farmName].filter(Boolean).join(' · '));
+  if (!lotId) {
+    if (crop.isLoading) return <Loading />;
+    if (isNotImplemented(crop.error)) return <CultivoNoDisponible />;
+    if (crop.error) return <ErrorBox error={crop.error} />;
+    return <Notice tone="info">Aún no tienes lotes registrados.</Notice>;
+  }
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between"><BackLink to="/productor/mi-cultivo">Volver a Mi cultivo</BackLink>
-        <div className="flex gap-2"><Button variant="secondary" onClick={() => nav('/productor/cosecha/registrar?lote=' + lotId)}>Registrar cosecha</Button><Button onClick={() => nav('/productor/aplicaciones/nueva?lote=' + lotId)}>Registrar aplicación</Button></div></div>
-      <Q q={q}>{s => (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card><h3 className="mb-2 text-[14px] font-semibold">Resumen del lote</h3>
-            <StackedFacts rows={[['Situación fitosanitaria', s.situation, s.situationNote], ['Moscas por trampa al día', fMtd(s.mtd), s.mtdNote], ['Concepto para exportar', s.concept, s.conceptNote], ['Etapa del cultivo', s.stage, s.stageNote], ['Última aplicación', s.lastApplication, s.lastApplicationNote], ['Cosecha', s.harvest, s.harvestNote], ['Hallazgos fitosanitarios vigentes', s.findings, s.findingsNote]]} /></Card>
-          <Card className="flex flex-col"><h3 className="text-[14px] font-semibold">Línea de tiempo del lote</h3><p className="mb-3 text-[10px] text-ink-3">Ordenada por la fecha en que ocurrió</p>
-            <ol className="relative flex-1 space-y-5 pl-5 before:absolute before:left-[4px] before:top-1 before:h-[calc(100%-8px)] before:w-px before:bg-line">{s.timeline.map((t, i) => (
-              <li key={i} className="relative flex items-start justify-between gap-3"><span className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ${t.badge === 'Autoreporte' ? 'bg-info' : 'bg-brand'}`} />
-                <div><div className="text-[10px] text-ink-2">{fDate(t.at)}</div><div className="text-[13px] font-semibold">{t.title}</div><div className="text-[11px] text-ink-2">{t.subtitle}</div></div>
-                <Badge tone={t.badge === 'Autoreporte' ? 'info' : 'ok'}>{t.badge}</Badge></li>))}</ol>
-            <Link to="/productor/historial" className="mt-4 text-[12px] font-semibold text-brand">Ver historial completo ›</Link></Card>
-        </div>
-      )}</Q>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><BackLink to="/productor/mi-cultivo">Volver a Mi cultivo</BackLink>
+        {q.isSuccess && <div className="flex gap-2"><Button variant="secondary" onClick={() => nav('/productor/cosecha/registrar?lote=' + lotId)}>Registrar cosecha</Button><Button onClick={() => nav('/productor/aplicaciones/nueva?lote=' + lotId)}>Registrar aplicación</Button></div>}</div>
+      <Q q={q}>{s => {
+        const etapa = stageText(s.stage);
+        return (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card><h3 className="mb-2 text-[14px] font-semibold">{s.lotName}</h3>
+              <StackedFacts rows={[
+                ['Situación fitosanitaria', s.scenario ?? 'Sin escenario determinado', s.period ? `Periodo de trampeo ${fDate(s.period.start)} – ${fDate(s.period.end)} (${s.period.state})` : 'Sin periodo de trampeo'],
+                ['Moscas por trampa al día (MTD)', fMtdExacto(s.mtd) ?? 'Sin lecturas', s.contrast ? CONTRAST_LABEL[s.contrast] : undefined],
+                ['Umbral de exportación', fMtdExacto(s.threshold) ?? 'Sin definir', 'Lo define el programa de inspección'],
+                ['Concepto para exportar', <ConceptBadge key="c" c={s.concept} />, s.conceptEffectiveDate ? `Con efecto desde ${fDate(s.conceptEffectiveDate)}` : s.concept === 'no_emitido' ? 'El sistema aún no lo emite para el periodo actual' : undefined],
+                ['Etapa del cultivo', etapa.value, etapa.note],
+                ['Hallazgos fitosanitarios', String(s.findings)],
+                ['Inspecciones', `${s.inspections} en total · ${s.inspectionsThisMonth} este mes`, s.lastVisit ? `Última visita: ${fDate(s.lastVisit)}` : 'Sin visitas'],
+                ['Trampas', `${s.trapsActive} vigentes · ${s.trapsWithCaptures} con capturas`, `${s.readings} lecturas · ${s.specimens} especímenes`],
+                ['Última aplicación', s.lastApplication ? fDate(s.lastApplication) : 'Sin registro', `${plural(s.applications, 'aplicación registrada', 'aplicaciones registradas')}`],
+                ['Cosecha', s.expectedHarvest ? `Esperada: ${fDate(s.expectedHarvest)}` : s.lastHarvest ? `Última: ${fDate(s.lastHarvest)}` : 'Sin registro'],
+                ...(s.pendingReview ? [['Revisión pendiente', s.pendingReview] as [string, string]] : []),
+              ]} /></Card>
+            <div className="space-y-4">
+              <Card><h3 className="mb-2 text-[14px] font-semibold">MTD por periodo de trampeo</h3>
+                <DataTable rows={[...s.series].sort((a, b) => b.end.localeCompare(a.end))} rowKey={p => p.periodId} noun="periodos" empty="Aún no hay periodos con MTD calculado." columns={[
+                  { header: 'Periodo', cell: p => `${fDate(p.start)} – ${fDate(p.end)}` },
+                  { header: 'MTD', cell: p => fMtdExacto(p.mtd) ?? <None>Sin lecturas</None> },
+                  { header: 'Frente al umbral', cell: p => CONTRAST_LABEL[p.contrast] },
+                  { header: 'Escenario', cell: p => p.scenario ?? <None>—</None> }]} /></Card>
+              <Card className="flex flex-col"><h3 className="text-[14px] font-semibold">Línea de tiempo del lote</h3><p className="mb-3 text-[10px] text-ink-3">Lo más reciente primero</p>
+                <Q q={hist}>{hs => hs.length ? (
+                  <ol className="relative flex-1 space-y-5 pl-5 before:absolute before:left-[4px] before:top-1 before:h-[calc(100%-8px)] before:w-px before:bg-line">{hs.slice(0, 8).map(t => (
+                    <li key={t.key} className="relative flex items-start justify-between gap-3"><span className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ${t.lineage === 'Autoreporte' ? 'bg-info' : 'bg-brand'}`} />
+                      <div><div className="text-[10px] text-ink-2">{fDate(t.at)} · {KIND_LABEL[t.kind]}</div><div className="text-[13px] font-semibold">{t.title}</div>{t.detail && <div className="text-[11px] text-ink-2">{t.detail}</div>}<div className="text-[10px] text-ink-3">{t.author}</div></div>
+                      <Badge tone={lineageTone(t.lineage)}>{t.lineage}</Badge></li>))}</ol>
+                ) : <p className="text-[12px] text-ink-3">Aún no hay actividad registrada en este lote.</p>}</Q>
+                <Link to="/productor/historial" className="mt-4 text-[12px] font-semibold text-brand">Ver historial completo ›</Link></Card>
+            </div>
+          </div>
+        );
+      }}</Q>
     </div>
   );
 }
@@ -434,11 +491,11 @@ export function ProducerPlanningDetail() {
 export function Profile() {
   usePageMeta('Mi perfil', 'Datos de tu cuenta en SIGAT'); const { user } = useAuth(); const farmName = useFarmName();
   const perfil = useQuery({ queryKey: ['ownProfile'], queryFn: () => services.producer.profile() });
-  const cultivo = useQuery({ queryKey: ['cropSummary'], queryFn: () => services.producer.cropSummary(), retry: false });
+  const cultivo = useCrop();
   const apps = useApps(); const hv = useHarvests();
   const cuenta = (n: number | undefined) => (n == null ? '—' : `${n} registro${n === 1 ? '' : 's'}`);
   // /productor/cultivo responde 501 en `develop` hasta que se publique el backend del Sprint 5.
-  const cultivoNoDisponible = cultivo.error instanceof ApiError && cultivo.error.status === 501;
+  const cultivoNoDisponible = isNotImplemented(cultivo.error);
   const vigilancia = cultivo.data ? (cultivo.data.surveillanceActive ? 'Activa (algún lote con periodo de trampeo abierto)' : 'Sin periodo de trampeo abierto') : cultivo.isLoading ? 'Cargando…' : 'No disponible';
   return (
     <div className="space-y-4"><BackLink to="/productor/inicio">Volver</BackLink>
@@ -452,11 +509,11 @@ export function Profile() {
           ['Última actualización', p.updatedAt ? fNumericTime(p.updatedAt) : '—'],
         ]} />}</Q></Section>
         <Section title="Mi cultivo">
-          {cultivo.error && !cultivoNoDisponible && <div className="mb-2"><ErrorBox error={cultivo.error} /></div>}
+          {!!cultivo.error && !cultivoNoDisponible && <div className="mb-2"><ErrorBox error={cultivo.error} /></div>}
           <DescriptionList rows={[
             ['Predio', farmName || '—'],
             ['Cultivo', cultivo.data?.crop ?? '—'],
-            ['Lotes', cultivo.data ? String(cultivo.data.lotCount) : '—'],
+            ['Lotes', cultivo.data ? String(cultivo.data.lots.length) : '—'],
             ['Vigilancia', vigilancia],
             ['Mis aplicaciones registradas', apps.isError ? 'No disponible' : cuenta(apps.data?.length)],
             ['Mis cosechas', hv.isError ? 'No disponible' : cuenta(hv.data?.length)],

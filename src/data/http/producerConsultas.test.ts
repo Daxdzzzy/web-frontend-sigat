@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { httpProducer, toActividadQuery, toActivity, toCropSummary, toOwnProfile, type ApiEntradaActividad, type ApiPerfilPropio } from './producer';
+import { httpProducer, toActividadQuery, toActivity, toOwnProfile, type ApiEntradaActividad, type ApiPerfilPropio } from './producer';
 import { ApiError } from './client';
 import { PLAN } from './planning.test';
 
@@ -48,10 +48,6 @@ describe('perfil y cultivo', () => {
     const p = toOwnProfile({ ...PERFIL, correo: null, telefono: null, actualizado_en: null, foto_url: undefined });
     expect(p).toMatchObject({ email: null, phone: null, updatedAt: null, photoUrl: null });
   });
-  it('resumen del cultivo con vigilancia_activa', () => {
-    expect(toCropSummary({ cultivo: 'Durazno', vigilancia_activa: true, lotes_revisados: 5, ultima_visita: null, ultima_aplicacion: null, ultimo_mtd: null, lotes: [{}, {}] }))
-      .toEqual({ crop: 'Durazno', surveillanceActive: true, lotCount: 2, trapsReviewed: 5, lastVisit: null, lastApplication: null });
-  });
 });
 
 describe('httpProducer: historial, perfil y planificaciones', () => {
@@ -89,7 +85,7 @@ describe('httpProducer: historial, perfil y planificaciones', () => {
 
   it('cultivo: un 501 del servidor llega como ApiError 501 (la pantalla lo muestra como no disponible)', async () => {
     fetchMock.mockResolvedValueOnce(json(501, { detail: 'Funcionalidad pendiente', codigo: 'NO_IMPLEMENTADO' }));
-    await expect(httpProducer.cropSummary()).rejects.toMatchObject({ status: 501 });
+    await expect(httpProducer.crop()).rejects.toMatchObject({ status: 501 });
   });
 
   it('planificaciones: bandeja «recibidas» y estado en el servidor, con paginación', async () => {
