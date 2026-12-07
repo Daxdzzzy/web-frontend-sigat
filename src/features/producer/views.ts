@@ -103,3 +103,21 @@ export const isNotImplemented = (e: unknown) => e instanceof ApiError && e.statu
  * componente compartido `Q` lo muestra como «Ocurrió un error.». Para el productor se distingue ese caso.
  */
 export const sinConexion = (q: { fetchStatus: string; data: unknown }) => q.fetchStatus === 'paused' && q.data === undefined;
+
+/* ------------------------------------------------------------------ PW06: cambio de contraseña */
+export interface PasswordForm { current: string; next: string; confirm: string }
+/**
+ * Reglas de `CambioContrasena` y del servicio: nueva de 10 a 256 caracteres, distinta del usuario y del
+ * correo. Además, en el cliente: confirmación igual y distinta de la actual. No se recortan espacios:
+ * la contraseña se envía tal cual la escribió la persona.
+ */
+export function validatePasswordChange(f: PasswordForm, cuenta: { username?: string; email?: string | null }): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!f.current) e.current = 'Escribe tu contraseña actual.';
+  if (f.next.length < 10) e.next = 'La contraseña nueva debe tener al menos 10 caracteres.';
+  else if (f.next.length > 256) e.next = 'La contraseña nueva admite hasta 256 caracteres.';
+  else if (f.current && f.next === f.current) e.next = 'La contraseña nueva debe ser distinta de la actual.';
+  else if ([cuenta.username, cuenta.email].some(x => x && x.trim().toLowerCase() === f.next.trim().toLowerCase())) e.next = 'La contraseña no puede ser igual a tu usuario ni a tu correo.';
+  if (!e.next && f.confirm !== f.next) e.confirm = 'La confirmación no coincide con la contraseña nueva.';
+  return e;
+}
