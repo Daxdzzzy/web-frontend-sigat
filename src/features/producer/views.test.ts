@@ -78,3 +78,13 @@ describe('PW07: actualización de consultas tras responder', () => {
     expect(spy.mock.calls.map(c => c[0]?.queryKey)).toContainEqual(['plannings']);
   });
 });
+
+describe('consultas sin conexión (PQ del productor)', () => {
+  it('pausada sin datos = sin conexión; con datos previos o en curso, no', async () => {
+    const { sinConexion } = await import('./views');
+    expect(sinConexion({ fetchStatus: 'paused', data: undefined })).toBe(true);
+    expect(sinConexion({ fetchStatus: 'paused', data: [] })).toBe(false);      // se siguen mostrando los datos
+    expect(sinConexion({ fetchStatus: 'fetching', data: undefined })).toBe(false);
+    expect(sinConexion({ fetchStatus: 'idle', data: undefined })).toBe(false);  // error real: lo muestra Q
+  });
+});

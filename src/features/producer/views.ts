@@ -96,3 +96,10 @@ export function stageText(s: LotStatus['stage']): { value: string; note?: string
 /** El servidor aún no implementa el recurso (p. ej. /productor/cultivo en `develop`). Los reintentos los decide
  * el QueryClient global (main.tsx): no reintenta 4xx ni 501. */
 export const isNotImplemented = (e: unknown) => e instanceof ApiError && e.status === 501;
+
+/* ------------------------------------------------------------------ consultas sin conexión */
+/**
+ * Sin conexión, TanStack Query PAUSA la consulta (fetchStatus «paused»): no hay datos ni error y el
+ * componente compartido `Q` lo muestra como «Ocurrió un error.». Para el productor se distingue ese caso.
+ */
+export const sinConexion = (q: { fetchStatus: string; data: unknown }) => q.fetchStatus === 'paused' && q.data === undefined;

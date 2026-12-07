@@ -9,7 +9,7 @@ import { useAuth } from '@/app/auth';
 import { services } from '@/data/services';
 import { useFarm } from '@/data/hooks';
 import { fDate, fLong, fNumericTime, todayIso } from '@/core/utils/format';
-import { Q } from '@/features/shared/Query';
+import { PQ } from './ProducerQuery';
 import type { ExportConcept, Harvest, PlanningStatus } from '@/data/models/types';
 import { CONTRAST_LABEL, KIND_LABEL, KIND_TABS, conceptLabel, conceptTone, cropKeys, fMtdExacto, isNotImplemented, stageText, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
 import { ApiError } from '@/data/http/client';
@@ -65,7 +65,7 @@ export function ProducerHome() {
         {tarjeta('Próxima cosecha esperada', hv, nextH ? fDate(nextH.expectedDate) : 'Sin registro', nextH ? `${fDec(nextH.expectedVolume)} ${nextH.unit} · ${nextH.lotLabel}` : 'Aún sin registrar')}
       </div>
       <Section title="Mis lotes" subtitle="Resultado de la última inspección oficial">
-        {isNotImplemented(crop.error) ? <CultivoNoDisponible /> : <Q q={crop}>{c => (
+        {isNotImplemented(crop.error) ? <CultivoNoDisponible /> : <PQ q={crop}>{c => (
           <DataTable rows={c.lots} rowKey={l => l.id} noun="lotes" empty="Aún no tienes lotes registrados." columns={[
             { header: 'Lote', cell: l => <b>{l.name}</b> },
             { header: 'Moscas por trampa al día', cell: l => l.mtd == null ? <None>Sin lecturas</None> : <b>{fMtdExacto(l.mtd)}</b> },
@@ -74,7 +74,7 @@ export function ProducerHome() {
             { header: 'Última aplicación', cell: l => l.lastApplication ? fDate(l.lastApplication) : <None /> },
             { header: '', cell: l => <Link to={`/productor/estado/${l.id}`} className="text-[12px] font-semibold text-brand">Ver lote ›</Link> },
           ]} footnote="El concepto lo emite el sistema comparando el MTD de cada lote con el umbral oficial del programa de inspección." />
-        )}</Q>}
+        )}</PQ>}
       </Section>
       <Notice tone="info">Lo que registras tú (aplicaciones y cosecha) queda en tu historial como autoreporte y no cambia el resultado de la inspección oficial.</Notice>
       <Card>
@@ -98,7 +98,7 @@ export function MyCrop() {
   );
   return (
     <div className="space-y-4">
-      {isNotImplemented(q.error) ? <CultivoNoDisponible /> : <Q q={q}>{c => (
+      {isNotImplemented(q.error) ? <CultivoNoDisponible /> : <PQ q={q}>{c => (
         <>
           <Card><dl className="grid gap-3 text-[12px] md:grid-cols-3">
             <div><dt className="text-ink-2">Cultivo</dt><dd className="text-[15px] font-semibold">{c.crop ?? 'Sin especificar'}</dd></div>
@@ -121,7 +121,7 @@ export function MyCrop() {
               </Card>))}</div>
           )}
         </>
-      )}</Q>}
+      )}</PQ>}
       <p className="text-[10px] text-ink-3">Solo el técnico registra las visitas y las lecturas de trampas; tú registras tus aplicaciones y tu cosecha.</p>
     </div>
   );
@@ -143,7 +143,7 @@ export function LotState() {
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><BackLink to="/productor/mi-cultivo">Volver a Mi cultivo</BackLink>
         {q.isSuccess && <div className="flex gap-2"><Button variant="secondary" onClick={() => nav('/productor/cosecha/registrar?lote=' + lotId)}>Registrar cosecha</Button><Button onClick={() => nav('/productor/aplicaciones/nueva?lote=' + lotId)}>Registrar aplicación</Button></div>}</div>
-      <Q q={q}>{s => {
+      <PQ q={q}>{s => {
         const etapa = stageText(s.stage);
         return (
           <div className="grid gap-4 lg:grid-cols-2">
@@ -169,17 +169,17 @@ export function LotState() {
                   { header: 'Frente al umbral', cell: p => CONTRAST_LABEL[p.contrast] },
                   { header: 'Escenario', cell: p => p.scenario ?? <None>—</None> }]} /></Card>
               <Card className="flex flex-col"><h3 className="text-[14px] font-semibold">Línea de tiempo del lote</h3><p className="mb-3 text-[10px] text-ink-3">Lo más reciente primero</p>
-                <Q q={hist}>{hs => hs.length ? (
+                <PQ q={hist}>{hs => hs.length ? (
                   <ol className="relative flex-1 space-y-5 pl-5 before:absolute before:left-[4px] before:top-1 before:h-[calc(100%-8px)] before:w-px before:bg-line">{hs.slice(0, 8).map(t => (
                     <li key={t.key} className="relative flex items-start justify-between gap-3"><span className={`absolute -left-5 top-1 h-2.5 w-2.5 rounded-full ${t.lineage === 'Autoreporte' ? 'bg-info' : 'bg-brand'}`} />
                       <div><div className="text-[10px] text-ink-2">{fDate(t.at)} · {KIND_LABEL[t.kind]}</div><div className="text-[13px] font-semibold">{t.title}</div>{t.detail && <div className="text-[11px] text-ink-2">{t.detail}</div>}<div className="text-[10px] text-ink-3">{t.author}</div></div>
                       <Badge tone={lineageTone(t.lineage)}>{t.lineage}</Badge></li>))}</ol>
-                ) : <p className="text-[12px] text-ink-3">Aún no hay actividad registrada en este lote.</p>}</Q>
+                ) : <p className="text-[12px] text-ink-3">Aún no hay actividad registrada en este lote.</p>}</PQ>
                 <Link to="/productor/historial" className="mt-4 text-[12px] font-semibold text-brand">Ver historial completo ›</Link></Card>
             </div>
           </div>
         );
-      }}</Q>
+      }}</PQ>
     </div>
   );
 }
@@ -202,18 +202,18 @@ export function Applications() {
       <PageActions intro="Registra cada fumigación u otra aplicación para tener tu propio control."><Button onClick={() => nav('/productor/aplicaciones/nueva' + (lot ? `?lote=${lot}` : ''))}>Registrar aplicación</Button></PageActions>
       <div className="w-64"><FilterSelect label="Lote" value={lot} onChange={setLot} options={[{ value: '', label: 'Todos los lotes' }, ...(lots.data ?? []).map(l => ({ value: l.id, label: l.name }))]} /></div>
       <Section title="Última aplicación por lote">
-        <Q q={apps}>{() => <DataTable rows={latestByLot} rowKey={a => a.lotId} noun="lotes" empty="Aún no has registrado aplicaciones." columns={[
+        <PQ q={apps}>{() => <DataTable rows={latestByLot} rowKey={a => a.lotId} noun="lotes" empty="Aún no has registrado aplicaciones." columns={[
           { header: 'Lote', cell: a => <b>{a.lotLabel}</b> },
           { header: 'Última aplicación', cell: a => fDate(a.at) },
           { header: 'Días desde la aplicación', cell: a => { const n = diasDesde(a.at); return `${n} día${n === 1 ? '' : 's'}`; } },
-          { header: 'Producto', cell: a => a.product }]} />}</Q>
+          { header: 'Producto', cell: a => a.product }]} />}</PQ>
       </Section>
       <Section title="Mis aplicaciones registradas" subtitle={`${apps.data?.length ?? 0} registro${apps.data?.length === 1 ? '' : 's'}`}>
-        <Q q={apps}>{as => <DataTable rows={as} rowKey={a => a.registroId} noun="registros" empty="Aún no has registrado aplicaciones." footnote="Las aplicaciones son autoreportes: quedan en tu historial y no cambian el resultado de la inspección oficial." columns={[
+        <PQ q={apps}>{as => <DataTable rows={as} rowKey={a => a.registroId} noun="registros" empty="Aún no has registrado aplicaciones." footnote="Las aplicaciones son autoreportes: quedan en tu historial y no cambian el resultado de la inspección oficial." columns={[
           { header: 'Fecha', cell: a => <b>{fDate(a.at)}</b> }, { header: 'Lote', cell: a => a.lotLabel }, { header: 'Producto', cell: a => a.product },
           { header: 'Dosis', cell: a => `${fDec(a.dose)} ${a.doseUnit}` }, { header: 'Área tratada', cell: a => `${fDec(a.area)} ${a.areaUnit}` },
           { header: 'Responsable', cell: a => a.responsible ?? '—' },
-          { header: 'Registro', cell: a => <span className="flex items-center gap-1.5"><Badge tone={lineageTone(a.lineage)}>{a.lineage}</Badge>{a.version > 1 && <span className="text-[10px] text-ink-3">v{a.version}</span>}</span> }]} />}</Q>
+          { header: 'Registro', cell: a => <span className="flex items-center gap-1.5"><Badge tone={lineageTone(a.lineage)}>{a.lineage}</Badge>{a.version > 1 && <span className="text-[10px] text-ink-3">v{a.version}</span>}</span> }]} />}</PQ>
       </Section>
     </div>
   );
@@ -284,12 +284,12 @@ export function Harvests() {
     <div className="space-y-4">
       <PageActions intro="Registra cuándo esperas cosechar y, cuando cosechas, completa la cosecha real."><Button onClick={() => nav('/productor/cosecha/registrar')}>Registrar cosecha</Button></PageActions>
       <Section title="Mis cosechas">
-        <Q q={q}>{hs => <DataTable rows={hs} rowKey={h => h.registroId} noun="registros" empty="Aún no has registrado cosechas." footnote="La cosecha es autoreporte: queda en tu historial y no cambia el resultado de la inspección oficial. Cada corrección crea una versión nueva; la anterior se conserva." columns={[
+        <PQ q={q}>{hs => <DataTable rows={hs} rowKey={h => h.registroId} noun="registros" empty="Aún no has registrado cosechas." footnote="La cosecha es autoreporte: queda en tu historial y no cambia el resultado de la inspección oficial. Cada corrección crea una versión nueva; la anterior se conserva." columns={[
           { header: 'Lote', cell: h => <b>{h.lotLabel}</b> },
           { header: 'Cosecha esperada', cell: h => <span><b>{fDate(h.expectedDate)}</b> · {fDec(h.expectedVolume)} {h.unit}</span> },
           { header: 'Cosecha real', cell: h => h.actualDate ? <span><b>{fDate(h.actualDate)}</b>{h.actualVolume != null ? ` · ${fDec(h.actualVolume)} ${h.unit}` : ''}</span> : <None>Pendiente</None> },
           { header: 'Registro', cell: h => <span className="flex items-center gap-1.5"><Badge tone={lineageTone(h.lineage)}>{h.lineage}</Badge>{h.version > 1 && <span className="text-[10px] text-ink-3">v{h.version}</span>}</span> },
-          { header: '', cell: h => <button className="text-[12px] font-semibold text-brand" onClick={() => nav(`/productor/cosecha/registrar?registro=${encodeURIComponent(h.registroId)}`)}>{h.actualDate ? 'Corregir cosecha real' : 'Registrar cosecha real'} ›</button> }]} />}</Q>
+          { header: '', cell: h => <button className="text-[12px] font-semibold text-brand" onClick={() => nav(`/productor/cosecha/registrar?registro=${encodeURIComponent(h.registroId)}`)}>{h.actualDate ? 'Corregir cosecha real' : 'Registrar cosecha real'} ›</button> }]} />}</PQ>
       </Section>
     </div>
   );
@@ -349,7 +349,7 @@ function HarvestRealVersion({ registroId }: { registroId: string }) {
   usePageMeta('Cosecha real', 'Cosecha · nueva versión del registro'); const hv = useHarvests();
   return (
     <div><BackLink to="/productor/cosecha">Volver a Cosecha</BackLink>
-      <Q q={hv}>{hs => { const h = hs.find(x => x.registroId === registroId); return h ? <HarvestRealForm key={h.registroId} h={h} /> : <Notice tone="warn" title="No se encontró la cosecha">Puede haber sido anulada o no pertenecer a tus lotes.</Notice>; }}</Q>
+      <PQ q={hv}>{hs => { const h = hs.find(x => x.registroId === registroId); return h ? <HarvestRealForm key={h.registroId} h={h} /> : <Notice tone="warn" title="No se encontró la cosecha">Puede haber sido anulada o no pertenecer a tus lotes.</Notice>; }}</PQ>
     </div>
   );
 }
@@ -395,11 +395,11 @@ export function ProducerHistory() {
         <div className="ml-auto"><Tabs variant="pill" value={kind} onChange={setKind} items={KIND_TABS} /></div>
       </div>
       {q.isFetching && q.data && <p className="mb-2 text-[11px] text-ink-3">Actualizando…</p>}
-      <Q q={q}>{hs => <DataTable rows={hs} rowKey={h => h.key} noun="registros" empty="No hay actividad registrada para estos filtros." footnote="Las visitas, hallazgos y etapas son de la inspección oficial; las aplicaciones y la cosecha son autoreportes tuyos." columns={[
+      <PQ q={q}>{hs => <DataTable rows={hs} rowKey={h => h.key} noun="registros" empty="No hay actividad registrada para estos filtros." footnote="Las visitas, hallazgos y etapas son de la inspección oficial; las aplicaciones y la cosecha son autoreportes tuyos." columns={[
         { header: 'Fecha', cell: h => <b>{fNumericTime(h.at)}</b> }, { header: 'Lote', cell: h => h.lotLabel },
         { header: 'Actividad', cell: h => <span><span className="block text-[10px] text-ink-3">{KIND_LABEL[h.kind]}</span>{h.title}{h.detail && <span className="block text-[11px] text-ink-2">{h.detail}</span>}</span> },
         { header: 'Registrado por', cell: h => <span>{h.author}<span className="block text-[10px] text-ink-3">{h.authorRole}</span></span> },
-        { header: 'Tipo', cell: h => <Badge tone={lineageTone(h.lineage)}>{h.lineage}</Badge> }]} />}</Q>
+        { header: 'Tipo', cell: h => <Badge tone={lineageTone(h.lineage)}>{h.lineage}</Badge> }]} />}</PQ>
     </Card>
   );
 }
@@ -415,10 +415,10 @@ export function ProducerPlannings() {
     <div className="space-y-3">
       {flash && <Notice tone="ok">{flash}</Notice>}
       <Card><Tabs variant="pill" value={t} onChange={setT} items={STATUS_TABS.map(x => ({ value: x.value, label: x.value === t && q.data ? `${x.label} (${q.data.length})` : x.label }))} />
-        <div className="mt-3"><Q q={q}>{ps => <DataTable rows={ps} rowKey={p => p.id} noun="registros" empty="No tienes planeaciones en esta bandeja." onRowClick={p => nav(`/productor/planeaciones/${p.id}`)} footnote="Tu agrónomo envía las planeaciones. Revisa cada una y acéptala o recházala con un motivo." columns={[
+        <div className="mt-3"><PQ q={q}>{ps => <DataTable rows={ps} rowKey={p => p.id} noun="registros" empty="No tienes planeaciones en esta bandeja." onRowClick={p => nav(`/productor/planeaciones/${p.id}`)} footnote="Tu agrónomo envía las planeaciones. Revisa cada una y acéptala o recházala con un motivo." columns={[
           { header: 'Fecha propuesta', cell: p => <b>{fLong(p.date)}</b> }, { header: 'Actividad', cell: p => p.activity },
           { header: 'Lotes', cell: p => p.lotNames.join(', ') || '—' }, { header: 'Enviada por', cell: p => p.createdByName },
-          { header: 'Estado', cell: p => <StateBadge s={p.status} /> }, { header: 'Acciones', cell: p => <span className="text-[12px] font-semibold text-brand">{p.status === 'Pendiente' ? 'Responder ›' : 'Ver detalle ›'}</span> }]} />}</Q></div></Card>
+          { header: 'Estado', cell: p => <StateBadge s={p.status} /> }, { header: 'Acciones', cell: p => <span className="text-[12px] font-semibold text-brand">{p.status === 'Pendiente' ? 'Responder ›' : 'Ver detalle ›'}</span> }]} />}</PQ></div></Card>
     </div>
   );
 }
@@ -445,7 +445,7 @@ export function ProducerPlanningDetail() {
   return (
     <div className="mx-auto max-w-[620px]">
       <BackLink to="/productor/planeaciones">Volver a planeaciones</BackLink>
-      <Q q={q}>{p => {
+      <PQ q={q}>{p => {
         const puede = canRespond(p, user?.id);
         return (
           <div className="space-y-5">
@@ -476,7 +476,7 @@ export function ProducerPlanningDetail() {
             </div>
           </div>
         );
-      }}</Q>
+      }}</PQ>
       <Modal open={modal} onClose={() => setModal(false)} title="Rechazar la planeación" subtitle="El agrónomo verá tu motivo y podrá preparar una nueva.">
         <Field label="Motivo del rechazo (10 a 500 caracteres)" error={err}><Textarea rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} autoFocus /></Field>
         <p className="mt-1 text-right text-[10px] text-ink-3">{reason.trim().length}/500</p>
@@ -499,15 +499,15 @@ export function Profile() {
   const vigilancia = cultivo.data ? (cultivo.data.surveillanceActive ? 'Activa (algún lote con periodo de trampeo abierto)' : 'Sin periodo de trampeo abierto') : cultivo.isLoading ? 'Cargando…' : 'No disponible';
   return (
     <div className="space-y-4"><BackLink to="/productor/inicio">Volver</BackLink>
-      <Q q={perfil}>{p => (
+      <PQ q={perfil}>{p => (
         <ProfileHeader initials={user?.initials ?? p.name.split(' ').map(x => x[0]).slice(0, 2).join('')} name={p.name} subtitle={[p.roleLabel, farmName].filter(Boolean).join(' · ')} badges={<Badge tone="info">{p.roleLabel}</Badge>} />
-      )}</Q>
+      )}</PQ>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Datos de la cuenta"><Q q={perfil}>{p => <DescriptionList rows={[
+        <Section title="Datos de la cuenta"><PQ q={perfil}>{p => <DescriptionList rows={[
           ['Nombre completo', p.name], ['Usuario', p.username], ['Rol en SIGAT', p.roleLabel],
           ['Correo electrónico', p.email ?? 'Sin registrar'], ['Teléfono', p.phone ?? 'Sin registrar'],
           ['Última actualización', p.updatedAt ? fNumericTime(p.updatedAt) : '—'],
-        ]} />}</Q></Section>
+        ]} />}</PQ></Section>
         <Section title="Mi cultivo">
           {!!cultivo.error && !cultivoNoDisponible && <div className="mb-2"><ErrorBox error={cultivo.error} /></div>}
           <DescriptionList rows={[
