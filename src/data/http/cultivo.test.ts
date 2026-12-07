@@ -57,6 +57,29 @@ describe('CultivoProductor → ProducerCrop (PW01/PW02)', () => {
   });
 });
 
+describe('precisión institucional del MTD (6 decimales) en los adaptadores', () => {
+  // Valores como los serializa el backend desde indice_mtd.indi_valor numeric(14,6).
+  const cerca = ['0.199999', '0.200000', '0.200001', '0.000001', '0.666667'];
+  it('toCropLot y toLotStatus conservan el valor exacto del servidor (sin truncar a 4 ni redondear)', () => {
+    for (const v of cerca) {
+      expect(toCropLot({ ...LOTE, mtd: v }).mtd).toBe(Number(v));
+      expect(toLotStatus({ ...RESUMEN, mtd: v }).mtd).toBe(Number(v));
+    }
+    expect(toCropLot({ ...LOTE, mtd: '0.199999' }).mtd).toBeLessThan(0.2);
+    expect(toCropLot({ ...LOTE, mtd: '0.200001' }).mtd).toBeGreaterThan(0.2);
+  });
+  it('la serie conserva valor, umbral y contraste tal como los calculó el servidor', () => {
+    const p = toLotStatus({ ...RESUMEN, serie: [{ ...RESUMEN.serie[0], mtd: '0.199999', umbral: '0.2000', contraste: 'por_debajo_umbral' }] }).series[0];
+    expect([p.mtd, p.threshold, p.contrast]).toEqual([0.199999, 0.2, 'por_debajo_umbral']);
+  });
+  it('el concepto y el contraste vienen del servidor: el adaptador no compara MTD con umbral', () => {
+    // Un dato incoherente a propósito: el cliente NO lo «corrige» con su propia comparación.
+    const s = toLotStatus({ ...RESUMEN, mtd: '0.250000', umbral: '0.2000', contraste: 'por_debajo_umbral', concepto: 'apto' });
+    expect([s.contrast, s.concept]).toEqual(['por_debajo_umbral', 'apto']);
+    expect(toCropLot({ ...LOTE, mtd: '0.250000', concepto: 'apto' }).concept).toBe('apto');
+  });
+});
+
 describe('InicioResumen → ProducerHomeSummary', () => {
   it('usa el bloque productor y no expone ultimo_mtd', () => {
     const h = toProducerHome({ datos_al: '2026-12-05T22:00:00Z', rol: 'PRODUCTOR', productor: { lotes: 2, planificaciones_por_responder: 3, ultima_visita: null, ultimo_mtd: 0.4 } });

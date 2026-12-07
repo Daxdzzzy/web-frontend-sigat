@@ -9,6 +9,14 @@ describe('PW01/PW02/PW02b: presentación sin cálculos propios', () => {
     expect(conceptLabel('no_emitido')).toBe('No emitido'); expect(conceptLabel(null)).toBe('Sin concepto');
     expect(conceptTone('no_emitido')).toBe('neutral'); expect(conceptTone(null)).toBe('neutral');
   });
+  it('MTD oficial de 6 decimales (indi_valor): se muestra completo, sin truncar ni redondear', () => {
+    expect(fMtdExacto(0.199999)).toBe('0,199999');   // por debajo del umbral 0,2: nunca «0,2» ni «0,20»
+    expect(fMtdExacto(0.200001)).toBe('0,200001');   // por encima: nunca «0,2»
+    expect(fMtdExacto(0.2)).toBe('0,2');             // «0.200000» del servidor: el mismo valor, sin ceros finales
+    expect(fMtdExacto(0.000001)).toBe('0,000001');   // menor valor positivo: sin notación científica
+    expect(fMtdExacto(0.666667)).toBe('0,666667');
+    expect(fMtdExacto(123.456789)).toBe('123,456789');
+  });
   it('MTD sin redondear: 0,196 no se muestra como 0,20 (el umbral)', () => {
     expect(fMtdExacto(0.196)).toBe('0,196'); expect(fMtdExacto(0)).toBe('0'); expect(fMtdExacto(null)).toBeNull();
   });
