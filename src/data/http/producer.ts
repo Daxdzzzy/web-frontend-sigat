@@ -219,8 +219,8 @@ export const toActividadQuery = (f: ActivityFilters = {}) => ({
 });
 
 export const toOwnProfile = (p: ApiPerfilPropio): OwnProfile => ({
-  id: String(p.usua_id), name: p.nombre, username: p.usuario, email: p.correo, phone: p.telefono,
-  role: p.rol, roleLabel: p.rol_descripcion, photoUrl: p.foto_url ?? null, updatedAt: p.actualizado_en,
+  name: p.nombre, username: p.usuario, email: p.correo, phone: p.telefono,
+  roleLabel: p.rol_descripcion, photoUrl: p.foto_url ?? null, updatedAt: p.actualizado_en,
 });
 
 export const toCropLot = (l: ApiLoteCultivo): CropLot => ({

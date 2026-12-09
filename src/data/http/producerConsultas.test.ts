@@ -42,7 +42,7 @@ describe('adaptador de actividad (EntradaActividad → ActivityEntry)', () => {
 
 describe('perfil y cultivo', () => {
   it('perfil con datos reales', () => {
-    expect(toOwnProfile(PERFIL)).toEqual({ id: '2', name: 'Ana Productora', username: 'ana.prueba', email: 'ana@example.org', phone: '3001234567', role: 'PRODUCTOR', roleLabel: 'Productor', photoUrl: null, updatedAt: PERFIL.actualizado_en });
+    expect(toOwnProfile(PERFIL)).toEqual({ name: 'Ana Productora', username: 'ana.prueba', email: 'ana@example.org', phone: '3001234567', roleLabel: 'Productor', photoUrl: null, updatedAt: PERFIL.actualizado_en });
   });
   it('perfil con campos null (sin correo, teléfono, foto ni fecha)', () => {
     const p = toOwnProfile({ ...PERFIL, correo: null, telefono: null, actualizado_en: null, foto_url: undefined });

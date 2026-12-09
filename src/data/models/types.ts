@@ -180,8 +180,15 @@ export interface ActivityFilters { lotId?: string; kind?: ActivityEntryKind; lin
 /* ---------------------------------------------------------- perfil (PW06) */
 /** `PerfilPropio` (GET /yo/perfil). */
 export interface OwnProfile {
-  id: string; name: string; username: string; email: string | null; phone: string | null;
-  role: string; roleLabel: string; photoUrl: string | null; updatedAt: string | null;
+  // Misma forma que el `OwnProfile` compartido de la PR #1 del Equipo Técnico: al integrarla, las dos
+  // declaraciones coinciden y se conserva una sola.
+  name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  roleLabel: string;
+  photoUrl: string | null;
+  updatedAt: string | null;
 }
 /** Parte general de `CultivoProductor` (GET /productor/cultivo). */
 /* ---------------------------------------------------------- cultivo y estado del lote (PW01/PW02/PW02b) */
