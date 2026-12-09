@@ -355,11 +355,6 @@ export const httpProducer: ProducerRepository = {
   history: async f => (await todas<ApiEntradaActividad>(API.producer.history, toActividadQuery(f))).map(toActivity),
   // PW06
   profile: async () => toOwnProfile(await http.get<ApiPerfilPropio>(API.profile)),
-  // `CambioContrasena`: los valores solo viajan en el cuerpo; nunca se registran ni se guardan.
-  async changePassword(current, next) {
-    if (!current || next.length < 10 || next.length > 256) throw new ApiError('La contraseña nueva debe tener entre 10 y 256 caracteres.', 0);
-    await http.post<void>(API.auth.changePassword, { actual: current, nueva: next });
-  },
   // PW07: bandeja «recibidas» (el productor es el destinatario) y estado en el servidor.
   async plannings(f = {}) {
     const filas = await todas<ApiPlanificacion>(API.plannings, { bandeja: f.inbox ?? 'recibidas', estado: f.status ? PANTALLA_A_ESTADO[f.status] : undefined });

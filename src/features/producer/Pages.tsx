@@ -11,7 +11,7 @@ import { useFarm } from '@/data/hooks';
 import { fDate, fLong, fNumericTime, todayIso } from '@/core/utils/format';
 import { PQ } from './ProducerQuery';
 import type { ExportConcept, Harvest, PlanningStatus } from '@/data/models/types';
-import { CONTRAST_LABEL, KIND_LABEL, KIND_TABS, conceptLabel, conceptTone, cropKeys, fMtdExacto, isNotImplemented, stageText, validatePasswordChange, type PasswordForm, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
+import { CONTRAST_LABEL, KIND_LABEL, KIND_TABS, conceptLabel, conceptTone, cropKeys, fMtdExacto, isNotImplemented, stageText, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
 import { ApiError } from '@/data/http/client';
 import { isoConZona, observacionDeFecha, operacionPara, type OperacionAlta } from '@/core/utils/registro';
 import {
@@ -521,38 +521,7 @@ export function Profile() {
           {cultivoNoDisponible && <p className="mt-2 text-[10px] text-ink-3">El resumen del cultivo aún no está disponible en el servidor.</p>}
         </Section>
       </div>
-      <Section title="Seguridad"><PasswordChange cuenta={{ username: perfil.data?.username, email: perfil.data?.email }} /></Section>
-      <p className="text-[10px] text-ink-3">La edición de tus datos y la foto de perfil todavía no están disponibles en el portal. Las inspecciones oficiales son gestionadas por el técnico.</p>
+      <p className="text-[10px] text-ink-3">La edición de datos, la foto de perfil y el cambio de contraseña todavía no están disponibles en el portal. Las inspecciones oficiales son gestionadas por el técnico.</p>
     </div>
-  );
-}
-
-/** Cambio de la propia contraseña (POST /auth/contrasena). Las contraseñas no se guardan fuera del formulario. */
-const SIN_CLAVES: PasswordForm = { current: '', next: '', confirm: '' };
-function PasswordChange({ cuenta }: { cuenta: { username?: string; email?: string | null } }) {
-  const toast = useToast(); const [open, setOpen] = useState(false);
-  const [f, setF] = useState<PasswordForm>(SIN_CLAVES); const [errs, setErrs] = useState<Record<string, string>>({});
-  // Sin variables de mutación: TanStack Query no conserva las contraseñas en su estado.
-  const m = useMutation({
-    mutationFn: () => services.producer.changePassword(f.current, f.next),
-    onSuccess: () => { setF(SIN_CLAVES); setErrs({}); setOpen(false); toast('Contraseña actualizada. Se cerraron las sesiones de tus otros dispositivos.'); },
-    onError: () => setF(x => ({ ...x, current: '' })),
-  });
-  const cerrar = () => { setF(SIN_CLAVES); setErrs({}); m.reset(); setOpen(false); };
-  const set = (k: keyof PasswordForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const guardar = () => { const e = validatePasswordChange(f, cuenta); setErrs(e); if (!Object.keys(e).length) m.mutate(); };
-  if (!open) return (
-    <div className="flex flex-wrap items-center justify-between gap-3 text-[12px]"><span className="text-ink-2">Cambia tu contraseña cuando lo necesites. Tu sesión en este equipo se mantiene.</span>
-      <Button variant="secondary" onClick={() => { m.reset(); setOpen(true); }}>Cambiar contraseña</Button></div>
-  );
-  const bd = (k: string) => (errs[k] ? 'border-danger' : '');
-  return (
-    <form className="max-w-[420px] space-y-3" onSubmit={e => { e.preventDefault(); guardar(); }} noValidate>
-      <Field label="Contraseña actual" error={errs.current}><Input type="password" name="current-password" autoComplete="current-password" value={f.current} onChange={set('current')} className={bd('current')} /></Field>
-      <Field label="Contraseña nueva" error={errs.next} hint="Mínimo 10 caracteres; distinta de tu usuario y de tu correo."><Input type="password" name="new-password" autoComplete="new-password" maxLength={256} value={f.next} onChange={set('next')} className={bd('next')} /></Field>
-      <Field label="Confirmar contraseña nueva" error={errs.confirm}><Input type="password" name="confirm-password" autoComplete="new-password" maxLength={256} value={f.confirm} onChange={set('confirm')} className={bd('confirm')} /></Field>
-      {m.error && <ErrorBox error={m.error} />}
-      <div className="flex gap-2"><Button type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Guardar contraseña'}</Button><Button type="button" variant="secondary" onClick={cerrar}>Cancelar</Button></div>
-    </form>
   );
 }

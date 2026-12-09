@@ -74,8 +74,6 @@ export interface ProducerRepository {
   history(filters?: ActivityFilters): Promise<ActivityEntry[]>;
   /** GET /yo/perfil. */
   profile(): Promise<OwnProfile>;
-  /** POST /auth/contrasena `{actual, nueva}` → 204. Conserva la sesión actual y cierra las de otros dispositivos. */
-  changePassword(current: string, next: string): Promise<void>;
   /** GET /planificaciones del productor (bandeja «recibidas» por omisión). */
   plannings(filters?: PlanningFilters): Promise<ProducerPlanning[]>;
   /** GET /planificaciones/{id}. */

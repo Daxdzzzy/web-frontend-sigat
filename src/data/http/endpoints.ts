@@ -19,7 +19,6 @@ export const API = {
     me: '/auth/sesion',                                     // GET → UsuarioSesion
     refresh: '/auth/refresco',                              // POST {} → nuevo token (lee la cookie HttpOnly)
     passwordReset: '/auth/recuperacion',                    // POST {identificador} → 202
-    changePassword: '/auth/contrasena',                    // POST {actual, nueva} → 204 (cierra las sesiones de los otros dispositivos)
     home: '/yo/inicio',                                     // GET → {datos_al, …}
   },
   profile: '/yo/perfil',                                    // GET PerfilPropio (foto: PUT/DELETE responden 501)
