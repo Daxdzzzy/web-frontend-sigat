@@ -16,5 +16,16 @@ describe('roles con acceso a la web', () => {
 
   it('el técnico no abre la web (solo móvil)', () => {
     expect(() => toSessionUser({ ...base, rol: 'TECNICO' })).toThrow(ApiError);
+    try {
+      toSessionUser({ ...base, rol: 'TECNICO' });
+    } catch (e) {
+      expect(e).toBeInstanceOf(ApiError);
+      expect((e as ApiError).status).toBe(403);
+    }
+  });
+
+  it('expone mustChangePassword desde requiere_cambio_contrasena', () => {
+    expect(toSessionUser({ ...base, rol: 'ADMINISTRADOR', requiere_cambio_contrasena: true }).mustChangePassword).toBe(true);
+    expect(toSessionUser({ ...base, rol: 'ADMINISTRADOR', requiere_cambio_contrasena: false }).mustChangePassword).toBe(false);
   });
 });

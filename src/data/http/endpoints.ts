@@ -19,9 +19,10 @@ export const API = {
     me: '/auth/sesion',                                     // GET → UsuarioSesion
     refresh: '/auth/refresco',                              // POST {} → nuevo token (lee la cookie HttpOnly)
     passwordReset: '/auth/recuperacion',                    // POST {identificador} → 202
+    changePassword: '/auth/contrasena',                     // POST {actual, nueva} → 204 (mínimo 10 caracteres)
+    profile: '/yo/perfil',                                  // GET → PerfilPropio de la cuenta
     home: '/yo/inicio',                                     // GET → {datos_al, …}
   },
-  profile: '/yo/perfil',                                    // GET PerfilPropio (foto: PUT/DELETE responden 501)
   farm: '/yo/predios',                                      // GET predios a los que tengo acceso
   farms: '/predios',
   farmById: (id: string) => `/predios/${e(id)}`,
@@ -59,6 +60,8 @@ export const API = {
   userDeletion: (id: string) => `/usuarios/${e(id)}/eliminacion`,
   userStatus: (id: string) => `/usuarios/${e(id)}/activacion`,
   userPasswordReset: (id: string) => `/usuarios/${e(id)}/restablecimiento-contrasena`,
+  userFarms: (id: string) => `/usuarios/${e(id)}/predios`,
+  userFarm: (id: string, usupId: string) => `/usuarios/${e(id)}/predios/${e(usupId)}`,
   centers: '/catalogos/centro_acopio',
   municipalities: '/geografia/municipios',
   program: (farmId: string) => `/predios/${e(farmId)}/programa`,
@@ -66,6 +69,7 @@ export const API = {
   catalogs: '/catalogos',
   catalogItems: (code: string) => `/catalogos/${e(code)}`,
   notifications: '/yo/notificaciones',
+  notificationsCount: '/yo/notificaciones/conteo',            // GET → {no_leidas}
   notificationsRead: '/yo/notificaciones/leidas',              // POST → todos leídos
   notificationRead: (id: string) => `/yo/notificaciones/${e(id)}/leida`,
 } as const;

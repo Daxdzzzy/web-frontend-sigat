@@ -57,12 +57,13 @@ type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
 /* ------------------------------------------------------------------ Iniciar sesión */
 function LoginForm({ headingRef, email, setEmail, onForgot }: { headingRef: HeadingRef; email: string; setEmail: (v: string) => void; onForgot: () => void }) {
-  const { login } = useAuth(); const nav = useNavigate();
+  const { login, sessionExpired, clearSessionExpired } = useAuth(); const nav = useNavigate();
   const [pass, setPass] = useState(''); const [show, setShow] = useState(false); const [remember, setRemember] = useState(false);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    clearSessionExpired();
     if (!email.trim() || !pass) { setErr('Escribe tu usuario o correo y tu contraseña.'); return; }
     setErr(''); setBusy(true);
     try {
@@ -106,6 +107,7 @@ function LoginForm({ headingRef, email, setEmail, onForgot }: { headingRef: Head
       <label className="sg-check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Mantener la sesión iniciada en este equipo</label>
 
       {err && <p className="sg-error" role="alert">{err}</p>}
+      {!err && sessionExpired && <p className="sg-error" role="status">Tu sesión expiró. Inicia sesión de nuevo.</p>}
 
       <button type="submit" className="sg-btn" disabled={busy} aria-busy={busy}>
         {busy && <span className="sg-spinner" aria-hidden="true" />}{busy ? 'Ingresando…' : 'Iniciar sesión'}

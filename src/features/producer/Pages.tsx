@@ -10,6 +10,7 @@ import { services } from '@/data/services';
 import { useFarm } from '@/data/hooks';
 import { fDate, fLong, fNumericTime, todayIso } from '@/core/utils/format';
 import { PQ } from './ProducerQuery';
+import { ChangePasswordCard } from '@/features/shared/ChangePassword';
 import type { ExportConcept, Harvest, PlanningStatus } from '@/data/models/types';
 import { CONTRAST_LABEL, KIND_LABEL, KIND_TABS, conceptLabel, conceptTone, cropKeys, fMtdExacto, isNotImplemented, stageText, STATUS_TABS, canRespond, historyFilters, historyKey, invalidateAfterResponse, planningKeys, validateRejection, type KindTab, type Period } from './views';
 import { ApiError } from '@/data/http/client';
@@ -490,7 +491,8 @@ export function ProducerPlanningDetail() {
 /* ------------------------------------------------------------------ Perfil (PW06) */
 export function Profile() {
   usePageMeta('Mi perfil', 'Datos de tu cuenta en SIGAT'); const { user } = useAuth(); const farmName = useFarmName();
-  const perfil = useQuery({ queryKey: ['ownProfile'], queryFn: () => services.producer.profile() });
+  // Mismo adaptador y misma clave de caché que el perfil compartido (/yo/perfil, PR #1).
+  const perfil = useQuery({ queryKey: ['perfil'], queryFn: () => services.auth.profile() });
   const cultivo = useCrop();
   const apps = useApps(); const hv = useHarvests();
   const cuenta = (n: number | undefined) => (n == null ? '—' : `${n} registro${n === 1 ? '' : 's'}`);
@@ -521,7 +523,14 @@ export function Profile() {
           {cultivoNoDisponible && <p className="mt-2 text-[10px] text-ink-3">El resumen del cultivo aún no está disponible en el servidor.</p>}
         </Section>
       </div>
-      <p className="text-[10px] text-ink-3">La edición de datos, la foto de perfil y el cambio de contraseña todavía no están disponibles en el portal. Las inspecciones oficiales son gestionadas por el técnico.</p>
+      {user?.mustChangePassword && (
+        <p className="text-[11px] text-warn-text">
+          Tu cuenta tiene una contraseña temporal asignada por el administrador. Cámbiala con el formulario de abajo.
+        </p>
+      )}
+      {/* Componente compartido del Equipo Técnico (POST /auth/contrasena): no se duplica en el productor. */}
+      <ChangePasswordCard />
+      <p className="text-[10px] text-ink-3">La edición de tus datos y la foto de perfil todavía no están disponibles en el portal. Las inspecciones oficiales son gestionadas por el técnico.</p>
     </div>
   );
 }

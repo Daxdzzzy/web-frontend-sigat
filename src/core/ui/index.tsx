@@ -153,7 +153,12 @@ export function Tabs<T extends string>({ value, onChange, items, variant = 'unde
 
 /* ---------- Estados de carga ---------- */
 export const Loading = () => <p className="py-10 text-center text-ink-2" role="status">Cargando…</p>;
-export const ErrorBox = ({ error }: { error: unknown }) => <div role="alert" className="rounded-[10px] border border-danger-line bg-danger-soft px-4 py-3 text-danger">{error instanceof Error ? error.message : 'Ocurrió un error.'}</div>;
+export const ErrorBox = ({ error, onRetry }: { error: unknown; onRetry?: () => void }) => (
+  <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-danger-line bg-danger-soft px-4 py-3 text-danger">
+    <span>{error instanceof Error ? error.message : 'Ocurrió un error.'}</span>
+    {onRetry && <Button type="button" variant="secondary" onClick={onRetry} className="h-8 px-3 text-[12px]">Reintentar</Button>}
+  </div>
+);
 export const Notice = ({ tone = 'info', title, children }: { tone?: 'info' | 'warn' | 'danger' | 'ok'; title?: string; children?: ReactNode }) => (
   <div className={clsx('rounded-[10px] border px-4 py-3 text-[12px]',
     tone === 'info' && 'border-info-line bg-info-soft text-info', tone === 'warn' && 'border-warn-line bg-warn-soft text-warn-text',

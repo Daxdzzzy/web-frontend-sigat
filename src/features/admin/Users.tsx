@@ -1,22 +1,27 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Sprout, Trash2, TriangleAlert } from 'lucide-react';
-import { Badge, Button, Card, DataTable, ErrorBox, Field, Input, Modal, Notice, Select, StateBadge, Textarea, useAlerts } from '@/core/ui';
+import { Check, Copy, Eye, EyeOff, KeyRound, MapPin, Pencil, Plus, RefreshCw, Search, ShieldCheck, Sprout, Trash2, TriangleAlert } from 'lucide-react';
+import { Badge, Button, Card, DataTable, ErrorBox, Field, FilterSelect, Input, Modal, Notice, Select, StateBadge, Textarea, useAlerts } from '@/core/ui';
 import { usePageMeta } from '@/app/pageMeta';
 import { services } from '@/data/services';
 import { ROLE_PERMISSIONS } from '@/core/config/roles';
 import { Q } from '@/features/shared/Query';
-import { cedulaValida, correoValido, telefonoValido, usuarioValido } from '@/core/utils/validaciones';
+import { cedulaValida, codigoTecnicoValido, correoValido, telefonoValido, usuarioValido } from '@/core/utils/validaciones';
 import type { AppUser, NewUserInput, UpdateUserInput, UserRole } from '@/data/models/types';
 
 const ROLES: UserRole[] = ['Agrónomo', 'Productor', 'Técnico', 'Administrador'];
 const acceso = (r: UserRole | '') => (!r ? 'Se asigna según el rol' : r === 'Técnico' ? 'Solo móvil' : r === 'Administrador' ? 'Web' : 'Móvil y web');
+const hoyIso = () => new Date().toISOString().slice(0, 10);
 
 export default function Users() {
   usePageMeta('Usuarios', 'Usuarios y roles del sistema');
   const q = useQuery({ queryKey: ['users'], queryFn: () => services.admin.users() }); const qc = useQueryClient(); const alerts = useAlerts();
+  const [busqueda, setBusqueda] = useState('');
+  const [filtroRol, setFiltroRol] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('');
   const [form, setForm] = useState<null | { edit?: AppUser }>(null);
+  const [predios, setPredios] = useState<AppUser | null>(null);
   const [borrar, setBorrar] = useState<AppUser | null>(null);
   const [clave, setClave] = useState<{ user: AppUser; requested: boolean } | null>(null);
   // Desde el aviso «Solicitud de nueva contraseña» se llega con ?id=<usuario>: se abre el diálogo de esa persona.
@@ -26,27 +31,85 @@ export default function Users() {
   const dialogo = clave ?? (pedidoUser ? { user: pedidoUser, requested: true } : null);
   const cerrarClave = () => { setClave(null); if (pedido) setParams(p => { p.delete('id'); return p; }, { replace: true }); };
   const refrescar = () => { qc.invalidateQueries({ queryKey: ['users'] }); qc.invalidateQueries({ queryKey: ['audit'] }); };
-  const toggle = useMutation({ mutationFn: (v: { id: string; a: boolean }) => services.admin.setUserActive(v.id, v.a), onSuccess: refrescar, onError: e => alerts.error('No se pudo cambiar el estado', e instanceof Error ? e.message : String(e)) });
+  const toggle = useMutation({
+    mutationFn: (v: { id: string; a: boolean }) => services.admin.setUserActive(v.id, v.a),
+    onSuccess: u => { refrescar(); alerts.success(u.active ? 'Usuario activado' : 'Usuario desactivado', `${u.name} ahora está ${u.active ? 'activo' : 'inactivo'}.`); },
+    onError: e => alerts.error('No se pudo cambiar el estado', e instanceof Error ? e.message : String(e)),
+  });
+  const filtrar = (us: AppUser[]) => {
+    const term = busqueda.trim().toLowerCase();
+    return us.filter(u => {
+      if (filtroRol && u.role !== filtroRol) return false;
+      if (filtroEstado === 'activo' && !u.active) return false;
+      if (filtroEstado === 'inactivo' && u.active) return false;
+      if (!term) return true;
+      return [u.name, u.username, u.email, u.cedula, u.technicianCode ?? ''].some(v => v.toLowerCase().includes(term));
+    });
+  };
+  const hayFiltros = Boolean(busqueda.trim() || filtroRol || filtroEstado);
   return (
     <div className="space-y-4">
-      <Q q={q}>{us => (
-        <Card>
-          <div className="mb-3 flex items-center justify-between"><p className="text-[12px] text-ink-2">{us.length} usuarios · cada usuario tiene un solo rol</p><Button onClick={() => setForm({})}><Plus size={14} /> Nuevo usuario</Button></div>
-          <DataTable rows={us} rowKey={u => u.id} noun="registros" columns={[
-            { header: 'Nombre', cell: u => <span className="flex items-center gap-2.5"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-[11px] font-bold text-brand-strong">{u.initials}</span><span><b>{u.name}</b> {u.note && <Badge tone="warn" className="ml-1">{u.note}</Badge>}<span className="block text-[10px] text-ink-2">{u.email} · C.C. {u.cedula}</span></span></span> },
-            { header: 'Usuario', cell: u => u.username },
-            { header: 'Rol', cell: u => u.role }, { header: 'Acceso', cell: u => u.access }, { header: 'Estado', cell: u => <StateBadge s={u.active ? 'Activo' : 'Inactiva'} /> },
-            { header: 'Acciones', cell: u => (
-              <span className="flex flex-wrap gap-3 text-[12px] font-semibold text-brand">
-                <button onClick={() => setForm({ edit: u })} className="inline-flex items-center gap-1"><Pencil size={12} /> Editar</button>
-                <button onClick={() => toggle.mutate({ id: u.id, a: !u.active })}>{u.active ? 'Desactivar' : 'Activar'}</button>
-                <button onClick={() => setClave({ user: u, requested: false })} className="inline-flex items-center gap-1"><KeyRound size={12} /> Asignar contraseña</button>
-                <button onClick={() => setBorrar(u)} className="inline-flex items-center gap-1 text-danger"><Trash2 size={12} /> Eliminar</button>
-              </span>
-            ) },
-          ]} />
-        </Card>
-      )}</Q>
+      <Q q={q}>{us => {
+        const filtrados = filtrar(us);
+        return (
+          <Card>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[12px] text-ink-2">
+                {hayFiltros ? `Mostrando ${filtrados.length} de ${us.length} usuarios` : `${us.length} usuarios`} · cada usuario tiene un solo rol
+              </p>
+              <Button onClick={() => setForm({})}><Plus size={14} /> Nuevo usuario</Button>
+            </div>
+            <div className="mb-4 grid gap-3 sm:grid-cols-[1.6fr_1fr_1fr_auto] sm:items-end">
+              <Field label="Buscar usuario">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-3 text-ink-3" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Nombre, usuario, correo o cédula"
+                    value={busqueda}
+                    onChange={e => setBusqueda(e.target.value)}
+                  />
+                </div>
+              </Field>
+              <FilterSelect
+                label="Rol"
+                value={filtroRol}
+                onChange={setFiltroRol}
+                options={[{ value: '', label: 'Todos los roles' }, ...ROLES.map(r => ({ value: r, label: r }))]}
+              />
+              <FilterSelect
+                label="Estado"
+                value={filtroEstado}
+                onChange={setFiltroEstado}
+                options={[
+                  { value: '', label: 'Todos los estados' },
+                  { value: 'activo', label: 'Activos' },
+                  { value: 'inactivo', label: 'Inactivos' },
+                ]}
+              />
+              {hayFiltros && (
+                <Button variant="secondary" onClick={() => { setBusqueda(''); setFiltroRol(''); setFiltroEstado(''); }}>
+                  Limpiar
+                </Button>
+              )}
+            </div>
+            <DataTable rows={filtrados} rowKey={u => u.id} noun="registros" empty={hayFiltros ? 'Ningún usuario coincide con los filtros.' : 'No hay registros para mostrar.'} columns={[
+              { header: 'Nombre', cell: u => <span className="flex items-center gap-2.5"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-[11px] font-bold text-brand-strong">{u.initials}</span><span><b>{u.name}</b> {u.note && <Badge tone="warn" className="ml-1">{u.note}</Badge>}<span className="block text-[10px] text-ink-2">{u.email} · C.C. {u.cedula}{u.technicianCode ? ` · Cód. ${u.technicianCode}` : ''}</span></span></span> },
+              { header: 'Usuario', cell: u => u.username },
+              { header: 'Rol', cell: u => u.role }, { header: 'Acceso', cell: u => u.access }, { header: 'Estado', cell: u => <StateBadge s={u.active ? 'Activo' : 'Inactiva'} /> },
+              { header: 'Acciones', cell: u => (
+                <span className="flex flex-wrap gap-3 text-[12px] font-semibold text-brand">
+                  <button type="button" onClick={() => setForm({ edit: u })} className="inline-flex items-center gap-1"><Pencil size={12} /> Editar</button>
+                  <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: u.id, a: !u.active })}>{u.active ? 'Desactivar' : 'Activar'}</button>
+                  <button type="button" onClick={() => setClave({ user: u, requested: false })} className="inline-flex items-center gap-1"><KeyRound size={12} /> Asignar contraseña</button>
+                  <button type="button" onClick={() => setPredios(u)} className="inline-flex items-center gap-1"><MapPin size={12} /> Predios{typeof u.farmCount === 'number' && u.farmCount > 0 ? ` (${u.farmCount})` : ''}</button>
+                  <button type="button" onClick={() => setBorrar(u)} className="inline-flex items-center gap-1 text-danger"><Trash2 size={12} /> Eliminar</button>
+                </span>
+              ) },
+            ]} />
+          </Card>
+        );
+      }}</Q>
       <div className="grid gap-4 md:grid-cols-2">
         {([['Agrónomo', ShieldCheck], ['Productor', Sprout]] as const).map(([r, I]) => (
           <Card key={r}><div className="mb-3 flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-brand"><I size={17} /></span><div><div className="text-[14px] font-semibold">{r}</div><div className="text-[10px] text-ink-2">Permisos principales</div></div></div>
@@ -54,6 +117,7 @@ export default function Users() {
         ))}
       </div>
       {form && <UserForm edit={form.edit} onClose={() => setForm(null)} onDone={(titulo, msg) => { setForm(null); refrescar(); alerts.success(titulo, msg); }} />}
+      {predios && <AssignFarms key={predios.id} user={predios} onClose={() => setPredios(null)} onChanged={refrescar} />}
       {dialogo && <AssignPassword key={dialogo.user.id} user={dialogo.user} requested={dialogo.requested} onClose={cerrarClave} onDone={msg => { cerrarClave(); refrescar(); alerts.success('Contraseña asignada', msg); }} />}
       {borrar && <DeleteUser user={borrar} onClose={() => setBorrar(null)} onDone={msg => { setBorrar(null); refrescar(); alerts.success('Usuario eliminado', msg); }} />}
     </div>
@@ -63,7 +127,7 @@ export default function Users() {
 type Datos = Required<Omit<NewUserInput, 'role'>> & { role: UserRole | '' };
 const desde = (u?: AppUser): Datos => ({
   cedula: u?.cedula ?? '', firstName: u?.firstName ?? '', lastName: u?.lastName ?? '', email: u?.email ?? '', phone: u?.phone ?? '', address: u?.address ?? '',
-  username: u?.username ?? '', password: '', role: u?.role ?? '', centerId: u?.centerId ?? '', municipalityId: u?.municipalityId ?? '',
+  username: u?.username ?? '', password: '', role: u?.role ?? '', centerId: u?.centerId ?? '', municipalityId: u?.municipalityId ?? '', technicianCode: u?.technicianCode ?? '',
 });
 
 /** Crear y editar usan el mismo formulario. Al editar solo se envían los campos que cambiaron (PATCH). */
@@ -74,7 +138,12 @@ function UserForm({ edit, onClose, onDone }: { edit?: AppUser; onClose: () => vo
   const cambios = (): UpdateUserInput => {
     const c: Record<string, string> = {};
     (Object.keys(f) as (keyof Datos)[]).forEach(k => { if (k !== 'password' && f[k] !== inicial[k]) c[k] = f[k]; });
-    if (c.role) { if (f.centerId) c.centerId = f.centerId; if (f.municipalityId) c.municipalityId = f.municipalityId; }
+    const cambioRolODatos = 'role' in c || 'centerId' in c || 'municipalityId' in c || 'technicianCode' in c;
+    if (cambioRolODatos) {
+      if (f.role === 'Técnico' || f.role === 'Administrador') c.centerId = f.centerId;
+      if (f.role === 'Técnico') c.technicianCode = f.technicianCode;
+      if (f.role === 'Productor') c.municipalityId = f.municipalityId;
+    }
     return c as UpdateUserInput;
   };
   const m = useMutation({
@@ -90,6 +159,7 @@ function UserForm({ edit, onClose, onDone }: { edit?: AppUser; onClose: () => vo
     if (!edit && f.password && f.password.length < 10) return setErr('La contraseña temporal debe tener al menos 10 caracteres (o déjala vacía y asígnala después).');
     if (!f.role) return setErr('Selecciona un rol.');
     if ((f.role === 'Técnico' || f.role === 'Administrador') && !f.centerId) return setErr('Selecciona el centro de acopio.');
+    if (f.role === 'Técnico' && !codigoTecnicoValido(f.technicianCode)) return setErr('El código de técnico debe tener exactamente 8 dígitos numéricos (Divipola + consecutivo).');
     if (f.role === 'Productor' && !f.municipalityId) return setErr('Selecciona el municipio del productor.');
     if (edit && !Object.keys(cambios()).length) return setErr('No hay cambios para guardar.');
     setErr(''); m.mutate();
@@ -117,6 +187,11 @@ function UserForm({ edit, onClose, onDone }: { edit?: AppUser; onClose: () => vo
         {(f.role === 'Técnico' || f.role === 'Administrador') && (
           <Field label="Centro de acopio" hint="La base de datos lo exige para técnicos y administradores."><Select value={f.centerId} onChange={set('centerId')}><option value="">Selecciona el centro</option>{(opciones.data?.centers ?? []).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</Select></Field>
         )}
+        {f.role === 'Técnico' && (
+          <Field label="Código de técnico" hint="8 dígitos: código Divipola (5) + consecutivo (3). Ej.: 54518001.">
+            <Input inputMode="numeric" maxLength={8} value={f.technicianCode} onChange={set('technicianCode')} placeholder="Ej.: 54518001" />
+          </Field>
+        )}
         {f.role === 'Productor' && (
           <Field label="Municipio" hint="La base de datos lo exige para productores."><Select value={f.municipalityId} onChange={set('municipalityId')}><option value="">Selecciona el municipio</option>{(opciones.data?.municipalities ?? []).map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</Select></Field>
         )}
@@ -125,6 +200,116 @@ function UserForm({ edit, onClose, onDone }: { edit?: AppUser; onClose: () => vo
         <p className="text-[10px] text-ink-3">Cada usuario tiene un solo rol (RF-002, RF-023). Usuario y correo no se pueden repetir, aunque cambien las mayúsculas.</p>
         {(err || m.error) && <ErrorBox error={err ? new Error(err) : m.error} />}
         <Button block disabled={m.isPending} onClick={submit}>{edit ? 'Guardar cambios' : 'Crear usuario'}</Button><Button block variant="secondary" onClick={onClose}>Cancelar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Asignación de predios del usuario: listar, asignar nuevos y revocar vigentes. */
+function AssignFarms({ user, onClose, onChanged }: { user: AppUser; onClose: () => void; onChanged: () => void }) {
+  const qc = useQueryClient(); const alerts = useAlerts();
+  const asignados = useQuery({ queryKey: ['userFarms', user.id], queryFn: () => services.admin.userFarms(user.id) });
+  const predios = useQuery({ queryKey: ['farms'], queryFn: () => services.admin.farms() });
+  const [farmId, setFarmId] = useState('');
+  const [from, setFrom] = useState(hoyIso);
+  const [to, setTo] = useState('');
+  const [err, setErr] = useState('');
+
+  const refrescarPredios = () => {
+    qc.invalidateQueries({ queryKey: ['userFarms', user.id] });
+    onChanged();
+  };
+
+  const asignar = useMutation({
+    mutationFn: () => services.admin.assignUserFarm(user.id, { farmId, from, to: to || null }),
+    onSuccess: a => {
+      setFarmId(''); setTo(''); setErr('');
+      refrescarPredios();
+      alerts.success('Predio asignado', `Se asignó ${a.farmName} a ${user.name}.`);
+    },
+  });
+
+  const revocar = useMutation({
+    mutationFn: (assignmentId: string) => services.admin.revokeUserFarm(user.id, assignmentId),
+    onSuccess: () => {
+      refrescarPredios();
+      alerts.success('Asignación revocada', `Se cerró la asignación del predio para ${user.name}.`);
+    },
+    onError: e => alerts.error('No se pudo revocar la asignación', e instanceof Error ? e.message : String(e)),
+  });
+
+  const submit = () => {
+    if (!farmId) return setErr('Selecciona un predio para asignar.');
+    if (!from) return setErr('Indica la fecha de inicio de la asignación.');
+    if (to && to <= from) return setErr('La fecha de fin debe ser posterior a la fecha de inicio.');
+    setErr('');
+    asignar.mutate();
+  };
+
+  return (
+    <Modal open onClose={onClose} icon={<MapPin size={20} />} title={`Predios de ${user.name}`} subtitle={`${user.username} · ${user.role}`} width="max-w-[540px]">
+      <div className="space-y-4">
+        <div>
+          <p className="mb-2 text-[12px] font-semibold text-ink">Predios asignados</p>
+          {asignados.isLoading && <p className="text-[12px] text-ink-2">Cargando asignaciones…</p>}
+          {asignados.error && <ErrorBox error={asignados.error} />}
+          {asignados.data && asignados.data.length === 0 && (
+            <p className="rounded-control border border-dashed border-line-strong px-4 py-4 text-center text-[12px] text-ink-2">
+              Este usuario aún no tiene predios asignados.
+            </p>
+          )}
+          {asignados.data && asignados.data.length > 0 && (
+            <ul className="divide-y divide-line rounded-control border border-line">
+              {asignados.data.map(a => (
+                <li key={a.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px]">
+                  <div>
+                    <div className="font-semibold text-ink">{a.farmName}</div>
+                    <div className="text-[11px] text-ink-2">
+                      Desde {a.from}{a.to ? ` · Hasta ${a.to}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={a.to ? 'neutral' : 'ok'}>{a.to ? 'Acotada' : 'Vigente'}</Badge>
+                    <button
+                      type="button"
+                      disabled={revocar.isPending}
+                      onClick={() => revocar.mutate(a.id)}
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold text-danger disabled:opacity-50"
+                    >
+                      <Trash2 size={12} /> Revocar
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="space-y-3 border-t border-line pt-4">
+          <p className="text-[12px] font-semibold text-ink">Asignar nuevo predio</p>
+          <Field label="Predio">
+            <Select value={farmId} onChange={e => setFarmId(e.target.value)}>
+              <option value="">Selecciona un predio</option>
+              {(predios.data ?? []).map(f => (
+                <option key={f.id} value={f.id}>
+                  {f.name}{f.municipality ? ` · ${f.municipality}` : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Vigente desde">
+              <Input type="date" value={from} onChange={e => setFrom(e.target.value)} />
+            </Field>
+            <Field label="Hasta (opcional)" hint="Déjalo vacío para asignación vigente.">
+              <Input type="date" value={to} onChange={e => setTo(e.target.value)} />
+            </Field>
+          </div>
+          {predios.error && <ErrorBox error={predios.error} />}
+          {(err || asignar.error) && <ErrorBox error={err ? new Error(err) : asignar.error} />}
+          <Button block disabled={asignar.isPending} onClick={submit}>Asignar predio</Button>
+          <Button block variant="secondary" onClick={onClose}>Cerrar</Button>
+        </div>
       </div>
     </Modal>
   );

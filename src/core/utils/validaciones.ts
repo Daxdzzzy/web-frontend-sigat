@@ -28,5 +28,7 @@ export const usuarioValido = (v: string) => /^[A-Za-z0-9._@-]{3,64}$/.test(v.tri
 export const correoValido = (v: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim());
 /** Teléfono: solo dígitos con + opcional. */
 export const telefonoValido = (v: string) => v.trim() === '' || /^\+?[0-9]{7,15}$/.test(v.trim());
+/** Código de técnico: Divipola (5) + consecutivo (3) = 8 dígitos exactos. */
+export const codigoTecnicoValido = (v: string) => /^[0-9]{8}$/.test(v.trim());
 
 export const iniciales = (nombre: string, apellido: string) => `${nombre.trim()[0] ?? ''}${apellido.trim()[0] ?? ''}`.toUpperCase();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { httpProducer, toActividadQuery, toActivity, toOwnProfile, type ApiEntradaActividad, type ApiPerfilPropio } from './producer';
+import { httpProducer, toActividadQuery, toActivity, type ApiEntradaActividad } from './producer';
 import { ApiError } from './client';
 import { PLAN } from './planning.test';
 
@@ -10,10 +10,6 @@ const ACT: ApiEntradaActividad = {
   lote_id: 11, lote_descripcion: 'Lote 1 · Norte', tipo: 'vigilancia', registro_id: '0193a0b4-0000-7000-8000-0000000000b1',
   t_observacion: '2026-12-03T09:15:00-05:00', usua_id: 1, autor: 'Tomás Técnico', rol_autor: 'TECNICO', linaje: 'inspeccion_oficial',
   titulo: 'Visita de vigilancia', detalle: '3 trampas leídas',
-};
-const PERFIL: ApiPerfilPropio = {
-  usua_id: 2, nombre: 'Ana Productora', usuario: 'ana.prueba', correo: 'ana@example.org', telefono: '3001234567',
-  rol: 'PRODUCTOR', rol_descripcion: 'Productor', foto_arch_id: null, foto_url: null, actualizado_en: '2026-11-30T10:00:00-05:00',
 };
 
 describe('adaptador de actividad (EntradaActividad → ActivityEntry)', () => {
@@ -40,15 +36,6 @@ describe('adaptador de actividad (EntradaActividad → ActivityEntry)', () => {
   });
 });
 
-describe('perfil y cultivo', () => {
-  it('perfil con datos reales', () => {
-    expect(toOwnProfile(PERFIL)).toEqual({ name: 'Ana Productora', username: 'ana.prueba', email: 'ana@example.org', phone: '3001234567', roleLabel: 'Productor', photoUrl: null, updatedAt: PERFIL.actualizado_en });
-  });
-  it('perfil con campos null (sin correo, teléfono, foto ni fecha)', () => {
-    const p = toOwnProfile({ ...PERFIL, correo: null, telefono: null, actualizado_en: null, foto_url: undefined });
-    expect(p).toMatchObject({ email: null, phone: null, updatedAt: null, photoUrl: null });
-  });
-});
 
 describe('httpProducer: historial, perfil y planificaciones', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -77,11 +64,6 @@ describe('httpProducer: historial, perfil y planificaciones', () => {
     await expect(httpProducer.history({ lotId: '21' })).rejects.toMatchObject({ status: 404, code: 'LOTE_NO_ENCONTRADO' });
   });
 
-  it('perfil: GET /yo/perfil', async () => {
-    fetchMock.mockResolvedValueOnce(json(200, PERFIL));
-    expect((await httpProducer.profile()).name).toBe('Ana Productora');
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/yo/perfil');
-  });
 
   it('cultivo: un 501 del servidor llega como ApiError 501 (la pantalla lo muestra como no disponible)', async () => {
     fetchMock.mockResolvedValueOnce(json(501, { detail: 'Funcionalidad pendiente', codigo: 'NO_IMPLEMENTADO' }));

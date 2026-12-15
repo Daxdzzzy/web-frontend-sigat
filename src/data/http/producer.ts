@@ -12,7 +12,7 @@
  */
 import type {
   ActivityEntry, ActivityFilters, ActivityEntryKind, Application, CropLot, Harvest, HarvestVersionInput, LotOption, LotStatus, MeasureUnit, LotMtdPoint, NewApplicationInput, NewHarvestInput,
-  OwnProfile, ProducerCrop, ProducerHomeSummary, ProductOption, RecordLineage,
+  ProducerCrop, ProducerHomeSummary, ProductOption, RecordLineage,
 } from '../models/types';
 import type { ProducerRepository } from '../repositories/contracts';
 import { http, ApiError } from './client';
@@ -146,11 +146,6 @@ export interface ApiEntradaActividad {
   tipo: ActivityEntryKind; registro_id: string; t_observacion: string;
   usua_id: number; autor: string; rol_autor: string; linaje: ApiLinaje; titulo: string; detalle: string | null;
 }
-/** `PerfilPropio`. */
-export interface ApiPerfilPropio {
-  usua_id: number; nombre: string; usuario: string; correo: string | null; telefono: string | null;
-  rol: string; rol_descripcion: string; foto_arch_id: string | null; foto_url?: string | null; actualizado_en: string | null;
-}
 type ApiConcepto = 'apto' | 'no_apto' | 'no_emitido';
 type ApiContraste = 'por_debajo_umbral' | 'igual_o_superior_umbral' | 'sin_umbral';
 /** `LoteCultivo`. */
@@ -216,11 +211,6 @@ export const toActividadQuery = (f: ActivityFilters = {}) => ({
   lote_id: f.lotId ? aEntero(f.lotId, 'lote') : undefined,
   tipo: f.kind, linaje: f.lineage ? LINAJE_API[f.lineage] : undefined,
   desde: f.since, hasta: f.until,
-});
-
-export const toOwnProfile = (p: ApiPerfilPropio): OwnProfile => ({
-  name: p.nombre, username: p.usuario, email: p.correo, phone: p.telefono,
-  roleLabel: p.rol_descripcion, photoUrl: p.foto_url ?? null, updatedAt: p.actualizado_en,
 });
 
 export const toCropLot = (l: ApiLoteCultivo): CropLot => ({
@@ -353,8 +343,6 @@ export const httpProducer: ProducerRepository = {
 
   // PW05: el servidor filtra (lote, tipo, linaje, rango) y solo devuelve lo visible para el usuario.
   history: async f => (await todas<ApiEntradaActividad>(API.producer.history, toActividadQuery(f))).map(toActivity),
-  // PW06
-  profile: async () => toOwnProfile(await http.get<ApiPerfilPropio>(API.profile)),
   // PW07: bandeja «recibidas» (el productor es el destinatario) y estado en el servidor.
   async plannings(f = {}) {
     const filas = await todas<ApiPlanificacion>(API.plannings, { bandeja: f.inbox ?? 'recibidas', estado: f.status ? PANTALLA_A_ESTADO[f.status] : undefined });

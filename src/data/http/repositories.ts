@@ -16,8 +16,8 @@ import type {
   AuthRepository, LotRepository, ReviewRepository, PlanningRepository, AdminRepository, ProgramRepository, NotificationRepository,
 } from '../repositories/contracts';
 import type {
-  SessionUser, Role, UserRole, NewUserInput, UpdateUserInput, Farm, Lot, LotControl, Trap, FieldRecord, ActivityItem, HistoryEntry, Planning, Recipient,
-  AppNotification, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard,
+  SessionUser, Role, UserRole, NewUserInput, UpdateUserInput, UserFarmAssignment, NewFarmAssignmentInput, Farm, Lot, LotControl, Trap, FieldRecord, ActivityItem, HistoryEntry, Planning, Recipient,
+  AppNotification, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard, OwnProfile,
 } from '../models/types';
 import { env } from '@/config/env';
 import { http, tokenStore, deviceStore, ApiError } from './client';
@@ -62,6 +62,26 @@ export function toSessionUser(u: ApiUsuarioSesion): SessionUser {
     roleLabel: r.label,
     email: u.correo ?? u.usuario,
     farmLabel: u.predio_etiqueta ? `${r.label} · ${u.predio_etiqueta}` : undefined,
+    mustChangePassword: u.requiere_cambio_contrasena,
+  };
+}
+
+/** `PerfilPropio` de GET /yo/perfil: la cuenta completa, con nombres de la BD. */
+interface ApiPerfilPropio {
+  usua_id: number; nombre: string; usuario: string; correo: string | null; telefono: string | null;
+  rol: string; rol_descripcion: string; foto_arch_id: string | null; foto_url: string | null; actualizado_en: string | null;
+}
+
+/** Traduce el perfil del backend al modelo de la pantalla. */
+export function toOwnProfile(p: ApiPerfilPropio): OwnProfile {
+  return {
+    name: p.nombre,
+    username: p.usuario,
+    email: p.correo,
+    phone: p.telefono,
+    roleLabel: p.rol_descripcion,
+    photoUrl: p.foto_url,
+    updatedAt: p.actualizado_en,
   };
 }
 
@@ -93,6 +113,10 @@ export const httpAuth: AuthRepository = {
   },
   async requestPasswordReset(identifier) {
     await http.post(API.auth.passwordReset, { identificador: identifier.trim() }, { auth: false });
+  },
+  profile: async () => toOwnProfile(await http.get<ApiPerfilPropio>(API.auth.profile)),
+  async changePassword(actual, nueva) {
+    await http.post(API.auth.changePassword, { actual, nueva });
   },
   async dataAsOf() {
     const r = await http.get<{ datos_al: string }>(API.auth.home);
@@ -171,7 +195,7 @@ interface ApiUsuarioAdmin {
   usua_id: number; pers_cc: number; nombre: string; apellido: string; nombre_completo: string; iniciales: string;
   correo: string | null; telefono: string | null; direccion: string | null; usuario: string;
   rol: ApiRol; rol_descripcion: string; acceso: 'solo_movil' | 'web_y_movil'; activo: boolean; proveedor: 'local' | 'externo';
-  ultimo_acceso: string | null; requiere_cambio_contrasena: boolean; cent_id?: number | null; muni_id?: number | null; predios?: number;
+  ultimo_acceso: string | null; requiere_cambio_contrasena: boolean; cent_id?: number | null; muni_id?: number | null; tecn_codigo?: string | null; predios?: number;
 }
 const ROL_A_PANTALLA: Record<ApiRol, UserRole> = {
   ADMINISTRADOR: 'Administrador', AGRONOMO_SUPERVISOR: 'Agrónomo', TECNICO: 'Técnico', PRODUCTOR: 'Productor',
@@ -190,20 +214,25 @@ export function toAppUser(u: ApiUsuarioAdmin): AppUser {
     note: u.proveedor === 'externo' ? 'Cuenta institucional' : u.requiere_cambio_contrasena ? 'Debe cambiar la contraseña' : undefined,
     mustChangePassword: u.requiere_cambio_contrasena, lastAccess: u.ultimo_acceso,
     centerId: u.cent_id != null ? String(u.cent_id) : undefined, municipalityId: u.muni_id != null ? String(u.muni_id) : undefined,
+    technicianCode: u.tecn_codigo ?? undefined, farmCount: u.predios,
   };
 }
 
 const vacioANull = (v?: string) => (v?.trim() ? v.trim() : null);
 const idONull = (v?: string) => (v ? Number(v) : null);
 
-/** `NuevoUsuario`. Técnico y administrador llevan centro de acopio; productor, municipio. */
+/** `NuevoUsuario`. Técnico y administrador llevan centro de acopio (técnico además `tecn_codigo`); productor, municipio. */
 export function toNuevoUsuario(i: NewUserInput) {
   const rol = PANTALLA_A_ROL[i.role];
   return {
     pers_cc: Number(i.cedula), nombre: i.firstName.trim(), apellido: i.lastName.trim(), correo: vacioANull(i.email),
     telefono: vacioANull(i.phone), direccion: vacioANull(i.address), usuario: i.username.trim(), rol,
     contrasena_temporal: i.password ? i.password : null,
-    datos_rol: { cent_id: rol === 'TECNICO' || rol === 'ADMINISTRADOR' ? idONull(i.centerId) : null, muni_id: rol === 'PRODUCTOR' ? idONull(i.municipalityId) : null },
+    datos_rol: {
+      cent_id: rol === 'TECNICO' || rol === 'ADMINISTRADOR' ? idONull(i.centerId) : null,
+      muni_id: rol === 'PRODUCTOR' ? idONull(i.municipalityId) : null,
+      tecn_codigo: rol === 'TECNICO' ? vacioANull(i.technicianCode) : null,
+    },
   };
 }
 
@@ -218,17 +247,110 @@ export function toActualizacionUsuario(i: UpdateUserInput) {
   if (i.address !== undefined) c.direccion = vacioANull(i.address);
   if (i.username !== undefined) c.usuario = i.username.trim();
   if (i.role !== undefined) c.rol = PANTALLA_A_ROL[i.role];
-  if (i.role !== undefined || i.centerId !== undefined || i.municipalityId !== undefined) {
-    c.datos_rol = { cent_id: idONull(i.centerId), muni_id: idONull(i.municipalityId) };
+  if (i.role !== undefined || i.centerId !== undefined || i.municipalityId !== undefined || i.technicianCode !== undefined) {
+    c.datos_rol = {
+      cent_id: idONull(i.centerId),
+      muni_id: idONull(i.municipalityId),
+      tecn_codigo: vacioANull(i.technicianCode),
+    };
   }
   return c;
 }
 
+/** `AsignacionPredio` de GET/POST `/usuarios/{usua_id}/predios`. */
+interface ApiAsignacionPredio {
+  usup_id: number; usua_id: number; pred_id: number; pred_nombre: string;
+  desde: string; hasta: string | null; asignado_por: number | null;
+}
+export const toFarmAssignment = (a: ApiAsignacionPredio): UserFarmAssignment => ({
+  id: String(a.usup_id),
+  userId: String(a.usua_id),
+  farmId: String(a.pred_id),
+  farmName: a.pred_nombre,
+  from: a.desde,
+  to: a.hasta,
+  assignedBy: a.asignado_por != null ? String(a.asignado_por) : null,
+});
+export const toNuevaAsignacionPredio = (i: NewFarmAssignmentInput) => ({
+  pred_id: Number(i.farmId),
+  desde: i.from,
+  hasta: vacioANull(i.to ?? undefined),
+});
+
+/** `Predio` de GET `/predios`. */
+interface ApiPredio {
+  pred_id: number; pred_nombre: string; pred_codigo: string | null; pred_area: string | number | null;
+  total_lotes: number | null; municipio: string | null; departamento: string | null; responsable_tecnico: string | null;
+}
+export const toAdminFarm = (p: ApiPredio): Farm => {
+  const area = p.pred_area != null && p.pred_area !== '' ? Number(p.pred_area) : null;
+  return {
+    id: String(p.pred_id),
+    name: p.pred_nombre,
+    extensionHa: area !== null && Number.isFinite(area) ? area : null,
+    lotCount: p.total_lotes ?? null,
+    code: p.pred_codigo,
+    municipality: p.municipio,
+    department: p.departamento,
+    responsible: p.responsable_tecnico,
+  };
+};
+
 interface ApiItemCatalogo { id: number; descripcion: string; codigo?: string | number | null; activo?: boolean }
 interface ApiMunicipio { muni_id: number; muni_descripcion: string; muni_codigo: string | null; divipola?: string | null; depa_id: number }
 
+/** `EntradaAuditoria` del backend (GET /auditoria y `recientes` de GET /admin/resumen). */
+export interface ApiEntradaAuditoria {
+  bita_id: number;
+  bita_t_registro: string;
+  usua_id: number | null;
+  usuario: string | null;
+  bita_tabla: string;
+  bita_registro: string;
+  bita_accion: 'INSERT' | 'UPDATE' | 'DELETE' | 'ACCESO' | 'SYNC';
+  categoria: AuditEntry['type'];
+  resumen: string;
+  detalle: Record<string, unknown> | null;
+}
+
+/** `ResumenAdministracion` del backend (GET /admin/resumen). */
+export interface ApiResumenAdministracion {
+  usuarios_activos: number;
+  roles: number;
+  trampas: number;
+  predios: number;
+  sistema: { etiqueta: string; valor: string; tono: 'ok' | 'warn' }[];
+  recientes: ApiEntradaAuditoria[];
+  pendientes: { titulo: string; nota: string; destacado?: boolean }[];
+}
+
+export function toAuditEntry(e: ApiEntradaAuditoria): AuditEntry {
+  return {
+    at: e.bita_t_registro,
+    user: e.usuario ?? 'Sistema',
+    action: e.resumen,
+    entity: `${e.bita_tabla} #${e.bita_registro}`,
+    type: e.categoria,
+  };
+}
+
+export function toAdminOverview(r: ApiResumenAdministracion): AdminOverview {
+  return {
+    activeUsers: r.usuarios_activos,
+    roles: r.roles,
+    traps: r.trampas,
+    farms: r.predios,
+    system: (r.sistema ?? []).map(s => ({ label: s.etiqueta, value: s.valor, tone: s.tono })),
+    recent: (r.recientes ?? []).map(e => ({
+      text: e.resumen,
+      meta: `${e.usuario ?? 'Sistema'} · ${e.categoria} · ${e.bita_t_registro}`,
+    })),
+    pending: (r.pendientes ?? []).map(p => ({ title: p.titulo, note: p.nota, highlight: p.destacado })),
+  };
+}
+
 export const httpAdmin: AdminRepository = {
-  overview: () => http.get<AdminOverview>(API.admin.overview),
+  overview: async () => toAdminOverview(await http.get<ApiResumenAdministracion>(API.admin.overview)),
   users: async () => (await todas<ApiUsuarioAdmin>(API.users)).map(toAppUser),
   user: async id => toAppUser(await http.get<ApiUsuarioAdmin>(API.user(id))),
   async userFormOptions() {
@@ -254,8 +376,11 @@ export const httpAdmin: AdminRepository = {
   assignPassword: async (id, newPassword) => {
     await http.post(API.userPasswordReset(id), { nueva_contrasena: newPassword, exigir_cambio: true });
   },
-  audit: () => http.get<AuditEntry[]>(API.admin.audit),
-  farms: () => http.get<Farm[]>(API.farms),
+  userFarms: async id => (await http.get<ApiAsignacionPredio[]>(API.userFarms(id))).map(toFarmAssignment),
+  assignUserFarm: async (id, input) => toFarmAssignment(await http.post<ApiAsignacionPredio>(API.userFarms(id), toNuevaAsignacionPredio(input))),
+  revokeUserFarm: async (id, assignmentId) => { await http.delete(API.userFarm(id, assignmentId)); },
+  audit: async filters => (await todas<ApiEntradaAuditoria>(API.admin.audit, filters ? { ...filters } : {})).map(toAuditEntry),
+  farms: async () => (await http.get<ApiPredio[]>(API.farms)).map(toAdminFarm),
   updateFarm: f => http.patch<Farm>(API.farmById(f.id), f),
 };
 
@@ -288,6 +413,7 @@ export const toAppNotification = (n: ApiNotificacion): AppNotification => ({
 export const httpNotifications: NotificationRepository = {
   // Los 50 más recientes (primera página): es lo que cabe en el panel de la campana.
   list: async () => ((await http.get<ApiPagina<ApiNotificacion>>(API.notifications))?.items ?? []).map(toAppNotification),
+  count: async () => (await http.get<{ no_leidas: number }>(API.notificationsCount))?.no_leidas ?? 0,
   markRead: async id => { await http.post(API.notificationRead(id)); },
   markAllRead: async () => { await http.post(API.notificationsRead); },
 };

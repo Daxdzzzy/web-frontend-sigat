@@ -13,6 +13,18 @@ export interface SessionUser {
   roleLabel: string;
   email: string;
   farmLabel?: string; // productor: "Productora · <predio> · durazno"
+  mustChangePassword?: boolean;
+}
+
+/** `PerfilPropio` de GET /yo/perfil: la cuenta completa, no solo lo que trae la sesión. */
+export interface OwnProfile {
+  name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  roleLabel: string;
+  photoUrl: string | null;
+  updatedAt: string | null;
 }
 
 export interface Farm { id: string; name: string; extensionHa: number | null; lotCount: number | null; code?: string | null; municipality?: string | null; department?: string | null; responsible?: string | null }
@@ -179,17 +191,6 @@ export interface ActivityFilters { lotId?: string; kind?: ActivityEntryKind; lin
 
 /* ---------------------------------------------------------- perfil (PW06) */
 /** `PerfilPropio` (GET /yo/perfil). */
-export interface OwnProfile {
-  // Misma forma que el `OwnProfile` compartido de la PR #1 del Equipo Técnico: al integrarla, las dos
-  // declaraciones coinciden y se conserva una sola.
-  name: string;
-  username: string;
-  email: string | null;
-  phone: string | null;
-  roleLabel: string;
-  photoUrl: string | null;
-  updatedAt: string | null;
-}
 /** Parte general de `CultivoProductor` (GET /productor/cultivo). */
 /* ---------------------------------------------------------- cultivo y estado del lote (PW01/PW02/PW02b) */
 /** `ResultadoConcepto`: concepto de aptitud para exportar. `no_emitido` NO equivale a apto ni a no apto. */
@@ -251,16 +252,31 @@ export interface AppUser {
   username: string; role: UserRole; access: string; active: boolean; note?: string;
   /** La persona debe cambiar su contraseña al entrar (contraseña temporal o asignada por el administrador). */
   mustChangePassword?: boolean; lastAccess?: string | null;
-  /** Centro de acopio (técnico y administrador) y municipio (productor): filas que exige la BD por rol. */
-  centerId?: string; municipalityId?: string;
+  /** Centro de acopio (técnico y administrador), código de técnico (8 dígitos) y municipio (productor): filas que exige la BD por rol. */
+  centerId?: string; municipalityId?: string; technicianCode?: string; farmCount?: number;
 }
 export interface NewUserInput {
   cedula: string; firstName: string; lastName: string; email: string; phone?: string; address?: string;
   /** Contraseña temporal. Vacía = la cuenta queda sin contraseña hasta que el administrador le asigne una. */
-  username: string; password: string; role: UserRole; centerId?: string; municipalityId?: string;
+  username: string; password: string; role: UserRole; centerId?: string; municipalityId?: string; technicianCode?: string;
 }
 /** Edición (PATCH): solo viajan los campos que cambian. */
 export type UpdateUserInput = Partial<Omit<NewUserInput, 'password'>>;
+/** Asignación de predio a usuario (`AsignacionPredio` del backend). */
+export interface UserFarmAssignment {
+  id: string;
+  userId: string;
+  farmId: string;
+  farmName: string;
+  from: string;
+  to: string | null;
+  assignedBy: string | null;
+}
+export interface NewFarmAssignmentInput {
+  farmId: string;
+  from: string;
+  to?: string | null;
+}
 export interface Option { id: string; label: string }
 export interface UserFormOptions { centers: Option[]; municipalities: Option[] }
 /** Antes de eliminar: la BD decide si borra (sin actividad) o da de baja (con actividad). */

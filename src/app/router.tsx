@@ -20,6 +20,7 @@ import Users from '@/features/admin/Users';
 import Audit from '@/features/admin/Audit';
 import { CartographyList, CartographyEdit } from '@/features/admin/Cartography';
 import Profile from '@/features/shared/Profile';
+import Notifications from '@/features/shared/Notifications';
 import * as P from '@/features/producer/Pages';
 
 export const router = createBrowserRouter([
@@ -34,10 +35,12 @@ export const router = createBrowserRouter([
     { path: '/agronomo/planeacion/nueva', element: <NewPlanning /> }, { path: '/agronomo/planeacion/asignar', element: <AssignPlanning /> },
     { path: '/agronomo/planeacion/:id', element: <PlanningDetail backTo="/agronomo/planeacion" backLabel="Volver a planeaciones" title="Detalle de la planeación" /> },
     { path: '/agronomo/perfil', element: <Profile /> }, { path: '/agronomo/programa', element: <Program /> }, { path: '/agronomo/catalogos', element: <Catalogs /> },
+    { path: '/agronomo/notificaciones', element: <Notifications /> },
   ] }] },
   { element: <RoleGuard role="ADMIN" />, children: [{ element: <AppShell />, children: [
     { path: '/admin', element: <Navigate to="/admin/inicio" replace /> }, { path: '/admin/inicio', element: <AdminHome /> }, { path: '/admin/usuarios', element: <Users /> },
     { path: '/admin/cartografia', element: <CartographyList /> }, { path: '/admin/cartografia/:id', element: <CartographyEdit /> }, { path: '/admin/auditoria', element: <Audit /> }, { path: '/admin/perfil', element: <Profile /> },
+    { path: '/admin/notificaciones', element: <Notifications /> },
   ] }] },
   { element: <RoleGuard role="PRODUCTOR" />, children: [{ element: <AppShell />, children: [
     { path: '/productor', element: <Navigate to="/productor/inicio" replace /> }, { path: '/productor/inicio', element: <P.ProducerHome /> }, { path: '/productor/mi-cultivo', element: <P.MyCrop /> },
@@ -46,6 +49,7 @@ export const router = createBrowserRouter([
     { path: '/productor/cosecha', element: <P.Harvests /> }, { path: '/productor/cosecha/registrar', element: <P.NewHarvest /> },
     { path: '/productor/historial', element: <P.ProducerHistory /> }, { path: '/productor/planeaciones', element: <P.ProducerPlannings /> },
     { path: '/productor/planeaciones/:id', element: <P.ProducerPlanningDetail /> }, { path: '/productor/perfil', element: <P.Profile /> },
+    { path: '/productor/notificaciones', element: <Notifications /> },
   ] }] },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
