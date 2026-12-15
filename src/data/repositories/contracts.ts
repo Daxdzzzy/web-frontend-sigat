@@ -4,7 +4,7 @@
  */
 import type {
   SessionUser, Farm, Lot, LotControl, Trap, FieldRecord, ReviewAction, ActivityItem, HistoryEntry, Planning, NewPlanningInput, Recipient,
-  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, ActivityEntry, ActivityFilters, OwnProfile, ProducerCrop, ProducerHomeSummary, LotStatus, ProducerPlanning, PlanningFilters, AppNotification, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, UserFarmAssignment, NewFarmAssignmentInput, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard,
+  Application, Harvest, NewApplicationInput, NewHarvestInput, HarvestVersionInput, LotOption, MeasureUnit, ProductOption, ActivityEntry, ActivityFilters, OwnProfile, ProducerCrop, ProducerHomeSummary, LotStatus, ProducerPlanning, PlanningFilters, AppNotification, NotificationPrefs, AppUser, NewUserInput, UpdateUserInput, UserFormOptions, UserFarmAssignment, NewFarmAssignmentInput, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, TrapInput, LotInput, CatalogCard,
 } from '../models/types';
 
 export interface AuthRepository {
@@ -128,4 +128,6 @@ export interface NotificationRepository {
   count(): Promise<number>;
   markRead(id: string): Promise<void>;
   markAllRead(): Promise<void>;
+  prefs(): Promise<NotificationPrefs>;                       // GET /yo/preferencias-notificacion
+  savePrefs(p: NotificationPrefs): Promise<NotificationPrefs>; // PUT /yo/preferencias-notificacion
 }

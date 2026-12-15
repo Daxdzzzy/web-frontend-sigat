@@ -300,4 +300,6 @@ export interface LotInput { owner: string; crop: string; areaHa: number; status:
 export interface CatalogCard { id: string; title: string; summary: string; detail?: string; mode: 'Editable' | 'Solo lectura'; action: string }
 export interface SummaryData { lot: Lot; control: LotControl; kpis: { label: string; value: string; note?: string }[]; stats: { label: string; value: string }[] }
 
+/** `PreferenciasNotificacion`: interruptor general y uno por categoría (`cate_codigo`). */
+export interface NotificationPrefs { active: boolean; categories: Record<string, boolean> }
 export interface AppNotification { id: string; title: string; body: string; at: string; read: boolean; to?: string }

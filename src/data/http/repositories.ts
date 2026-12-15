@@ -17,7 +17,7 @@ import type {
 } from '../repositories/contracts';
 import type {
   SessionUser, Role, UserRole, NewUserInput, UpdateUserInput, UserFarmAssignment, NewFarmAssignmentInput, Farm, Lot, LotControl, Trap, FieldRecord, ActivityItem, HistoryEntry, Planning, Recipient,
-  AppNotification, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard, OwnProfile,
+  AppNotification, AppUser, Option, DeletePreview, DeleteResult, AuditEntry, AdminOverview, InspectionProgram, CatalogCard, OwnProfile, NotificationPrefs,
 } from '../models/types';
 import { env } from '@/config/env';
 import { http, tokenStore, deviceStore, ApiError } from './client';
@@ -416,4 +416,9 @@ export const httpNotifications: NotificationRepository = {
   count: async () => (await http.get<{ no_leidas: number }>(API.notificationsCount))?.no_leidas ?? 0,
   markRead: async id => { await http.post(API.notificationRead(id)); },
   markAllRead: async () => { await http.post(API.notificationsRead); },
+  prefs: async () => toNotificationPrefs(await http.get<ApiPreferencias>(API.notificationPrefs)),
+  savePrefs: async p => toNotificationPrefs(await http.put<ApiPreferencias>(API.notificationPrefs, { activas: p.active, categorias: p.categories })),
 };
+
+interface ApiPreferencias { activas: boolean; categorias: Record<string, boolean> }
+export const toNotificationPrefs = (r: ApiPreferencias): NotificationPrefs => ({ active: r.activas, categories: r.categorias ?? {} });

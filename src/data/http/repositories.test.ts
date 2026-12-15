@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { httpAdmin, toAdminOverview, toAuditEntry } from './repositories';
+import { httpAdmin, httpNotifications, toAdminOverview, toAuditEntry, toNotificationPrefs } from './repositories';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -186,4 +186,20 @@ describe('httpAdmin.overview y httpAdmin.audit', () => {
     expect(rows[0].user).toBe('ana');
     expect(rows[1].user).toBe('Sistema');
   });
+});
+
+describe('preferencias de notificación', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('lee y guarda con los nombres del contrato', async () => {
+    const api = { activas: true, categorias: { asignacion: true, sincronizacion: false } };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(api), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await httpNotifications.prefs()).toEqual({ active: true, categories: { asignacion: true, sincronizacion: false } });
+    await httpNotifications.savePrefs({ active: false, categories: { asignacion: true, sincronizacion: false } });
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/yo\/preferencias-notificacion$/);
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(String(init.body))).toEqual({ activas: false, categorias: { asignacion: true, sincronizacion: false } });
+  });
+  it('tolera categorías ausentes', () => expect(toNotificationPrefs({ activas: false } as never)).toEqual({ active: false, categories: {} }));
 });

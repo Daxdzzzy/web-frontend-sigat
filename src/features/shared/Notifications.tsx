@@ -7,6 +7,7 @@ import { useAuth, HOME } from '@/app/auth';
 import { services } from '@/data/services';
 import { fNumericTime } from '@/core/utils/format';
 import { Q } from '@/features/shared/Query';
+import NotificationPreferences from '@/features/shared/NotificationPreferences';
 
 /** Bandeja de avisos: historial completo, con marcado individual y global. */
 export default function Notifications() {
@@ -63,6 +64,7 @@ export default function Notifications() {
           </Card>
         );
       }}</Q>
+      <NotificationPreferences />
     </div>
   );
 }

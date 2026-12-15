@@ -71,5 +71,6 @@ export const API = {
   notifications: '/yo/notificaciones',
   notificationsCount: '/yo/notificaciones/conteo',            // GET → {no_leidas}
   notificationsRead: '/yo/notificaciones/leidas',              // POST → todos leídos
+  notificationPrefs: '/yo/preferencias-notificacion',          // GET/PUT → {activas, categorias}
   notificationRead: (id: string) => `/yo/notificaciones/${e(id)}/leida`,
 } as const;
