@@ -18,6 +18,7 @@ import PlanningDetail from '@/features/shared/PlanningDetail';
 import AdminHome from '@/features/admin/AdminHome';
 import Users from '@/features/admin/Users';
 import Audit from '@/features/admin/Audit';
+import Imports from '@/features/admin/Imports';
 import { CartographyList, CartographyEdit } from '@/features/admin/Cartography';
 import Profile from '@/features/shared/Profile';
 import Notifications from '@/features/shared/Notifications';
@@ -39,7 +40,7 @@ export const router = createBrowserRouter([
   ] }] },
   { element: <RoleGuard role="ADMIN" />, children: [{ element: <AppShell />, children: [
     { path: '/admin', element: <Navigate to="/admin/inicio" replace /> }, { path: '/admin/inicio', element: <AdminHome /> }, { path: '/admin/usuarios', element: <Users /> },
-    { path: '/admin/cartografia', element: <CartographyList /> }, { path: '/admin/cartografia/:id', element: <CartographyEdit /> }, { path: '/admin/auditoria', element: <Audit /> }, { path: '/admin/perfil', element: <Profile /> },
+    { path: '/admin/cartografia', element: <CartographyList /> }, { path: '/admin/cartografia/:id', element: <CartographyEdit /> }, { path: '/admin/auditoria', element: <Audit /> }, { path: '/admin/importaciones', element: <Imports /> }, { path: '/admin/perfil', element: <Profile /> },
     { path: '/admin/notificaciones', element: <Notifications /> },
   ] }] },
   { element: <RoleGuard role="PRODUCTOR" />, children: [{ element: <AppShell />, children: [

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, ChevronDown, Box, ClipboardCheck, FileBarChart, History, Home, LogOut, Map, MapPin, Settings2, Sprout, CalendarDays, Leaf, Users, ScrollText, Droplets, Wheat, CircleDot, Layers, type LucideIcon } from 'lucide-react';
+import { Bell, ChevronDown, Box, ClipboardCheck, FileBarChart, History, Home, LogOut, Map, MapPin, Settings2, Sprout, CalendarDays, Leaf, Users, ScrollText, Droplets, Wheat, CircleDot, Layers, Upload, type LucideIcon } from 'lucide-react';
 import { useAuth } from './auth';
 import { usePageMetaValue, PageMetaProvider } from './pageMeta';
 import { services } from '@/data/services';
@@ -23,7 +23,7 @@ export const MENU: Record<string, Item[]> = {
   ],
   ADMIN: [
     { to: '/admin/inicio', label: 'Inicio', icon: Home }, { to: '/admin/usuarios', label: 'Usuarios', icon: Users },
-    { to: '/admin/cartografia', label: 'Cartografía', icon: Leaf }, { to: '/admin/auditoria', label: 'Auditoría', icon: ScrollText },
+    { to: '/admin/cartografia', label: 'Cartografía', icon: Leaf }, { to: '/admin/auditoria', label: 'Auditoría', icon: ScrollText }, { to: '/admin/importaciones', label: 'Importaciones', icon: Upload },
     { to: '/admin/notificaciones', label: 'Notificaciones', icon: Bell },
   ],
   PRODUCTOR: [
